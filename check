@@ -49,6 +49,8 @@ run_deploy_tests() {
 run_deploy_tests
 
 export MIX_ENV=test
+# Only the isolated browser server should bind port 4002.
+unset PHX_SERVER
 # Compile before either VM reads the shared test build. The browser server
 # uses its own in-memory database, separate from ExUnit's migrated database.
 mix compile

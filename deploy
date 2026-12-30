@@ -65,9 +65,14 @@ else
   if [ "$old" != "$target" ]; then
     "$publish" || ./ops/build "$target" "$work/release.tar.gz"
     digest=$(sha256sum "$work/release.tar.gz")
-    upload=$(remote 'mktemp /opt/doodlex/upload.XXXXXXXXXX')
+    # Keep the path for cleanup even when SSH reports an interrupted transfer.
+    status=0
+    upload=$(remote 'set -e
+      file=$(mktemp /opt/doodlex/upload.XXXXXXXXXX)
+      echo "$file"
+      cat > "$file"' < "$work/release.tar.gz") || status=$?
     if [ "${#upload}" -ne 30 ] || ! echo "$upload" | grep -Eq '^/opt/doodlex/upload\.[[:alnum:]]{10}$'; then upload=; fail "Invalid upload path."; fi
-    remote "cat > $upload" < "$work/release.tar.gz"
+    [ "$status" -eq 0 ] || fail "Release transfer failed."
     check_master
     result=$(remote "python3 - $old $target $version $upload ${digest%% *}" < "$work/activate.py")
   else

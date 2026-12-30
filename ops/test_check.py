@@ -18,6 +18,7 @@ class CheckTest(unittest.TestCase):
                 for path, script in {
                     root / "mix": """
 test "$MIX_ENV" = test
+test -z "${PHX_SERVER+x}"
 case "$1" in
   compile) test "$FAIL" != compile; touch compiled ;;
   test)
@@ -47,7 +48,7 @@ test "$FAIL" != browser""",
                 }.items():
                     path.write_text("#!/bin/sh\nset -eu\n" + script + "\n")
                     path.chmod(0o755)
-                env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", FAIL=failure)
+                env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", FAIL=failure, PHX_SERVER="true")
                 result = subprocess.run(["./check", "p2"], cwd=root, env=env,
                                         capture_output=True, timeout=8)
                 self.assertEqual(result.returncode == 0, failure == "none", result.stderr)

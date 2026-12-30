@@ -9,18 +9,12 @@ RUN echo 0.0.0 > VERSION && mix deps.get --only prod --check-locked
 RUN mix deps.compile
 COPY asset-tools /asset-tools
 RUN /asset-tools
-COPY VERSION ./
-COPY assets assets
-COPY priv priv
-COPY lib lib
-COPY rel rel
-COPY config/runtime.exs config/
-# Limit only the build VM while the host runs the full local suite.
-RUN export ERL_FLAGS="+S 4:4 +sbwt none +sbwtdcpu none +sbwtdio none" && \
-    mix compile && mix assets.deploy && mix release
-WORKDIR /app/_build/prod/rel/doodlex
-# The original PM2 baseline opens Markdown relative to bin/server's working directory.
-RUN if [ "$(cat /app/VERSION)" = 0.2.0 ]; then ln -s ../lib/doodlex-0.2.0/priv bin/priv; fi
-RUN tar czf /release.tar.gz .
-COPY test-release /test-release
-RUN /test-release
+# ops/build exports only the allowed Git paths into this context.
+COPY . .
+# Keep scheduler settings scoped to Mix. Rehearse the exact gzip sent by SSH.
+RUN set -e; \
+    ERL_FLAGS="+S 4:4 +sbwt none +sbwtdcpu none +sbwtdio none" mix do compile + assets.deploy + release; \
+    cd /app/_build/prod/rel/doodlex; \
+    if [ "$(cat /app/VERSION)" = 0.2.0 ]; then ln -s ../lib/doodlex-0.2.0/priv bin/priv; fi; \
+    tar -I 'gzip -1' -cf /release.tar.gz .; \
+    /app/test-release

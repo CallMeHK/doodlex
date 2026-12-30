@@ -90,3 +90,43 @@ echo '<h1>All systems operational</h1><dd id="app-version">0.3.8</dd>'""",
                 activated = failure not in ("selection", "ssh")
                 for name in ("activated", "health", "browser"):
                     self.assertEqual((root / name).exists(), activated)
+
+    def test_p0_one_stream_upload_requires_success_and_cleans_up(self):
+        for fail in ("none", "transfer", "drift"):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                shutil.copy("deploy", root)
+                (root / "ops").mkdir()
+                for name, body in {
+                    "ops/build": 'echo artifact > "$2"',
+                    "git": """
+case "$1" in
+  rev-parse) echo "$SHA" ;;
+  log) echo 0.3.10 ;;
+  show) echo 0.3.10 ;;
+  ls-remote)
+    if [ "$FAIL" = drift ] && [ -f received ]; then echo stale; else echo "$SHA"; fi ;;
+esac""",
+                    "ssh": """
+for command do :; done
+case "$command" in
+  basename*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+  *mktemp*)
+    echo /opt/doodlex/upload.ABCDE12345
+    cat > received
+    test "$FAIL" != transfer ;;
+  python3*) touch activated; echo Healthy "$SHA" 0.3.10 ;;
+  "rm -f -- /opt/doodlex/upload.ABCDE12345") touch cleaned ;;
+  *) exit 1 ;;
+esac""",
+                }.items():
+                    script = root / name
+                    script.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
+                    script.chmod(0o755)
+                env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", FAIL=fail,
+                           SHA="b" * 40, DOODLEX_URL="")
+                result = subprocess.run(["./deploy"], cwd=root, env=env, capture_output=True)
+                self.assertEqual(result.returncode == 0, fail == "none", result.stderr)
+                self.assertEqual((root / "received").read_text(), "artifact\n")
+                self.assertTrue((root / "cleaned").exists())
+                self.assertEqual((root / "activated").exists(), fail == "none")

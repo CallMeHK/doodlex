@@ -7,7 +7,14 @@ export DATABASE_PATH="$PWD/test.db" RELEASE_DISTRIBUTION=none
 SECRET_KEY_BASE=$(head -c 64 /dev/urandom | base64 -w0)
 export SECRET_KEY_BASE
 bin/migrate
-bin/doodlex eval 'true = Bcrypt.verify_pass("probe", Bcrypt.hash_pwd_salt("probe"))'
+bin/doodlex eval '
+  true = Bcrypt.verify_pass("probe", Bcrypt.hash_pwd_salt("probe"))
+  root = Application.app_dir(:doodlex, "priv/static")
+  latest = Path.join(root, "cache_manifest.json") |> File.read!() |> Jason.decode!() |> Map.fetch!("latest")
+  for name <- ~w(assets/app.js assets/app.css assets/utilities.css) ++ Map.keys(latest) do
+    true = File.regular?(Path.join(root, Map.fetch!(latest, name)))
+  end
+'
 bin/server &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
