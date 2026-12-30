@@ -6,7 +6,7 @@ A personal homepage and résumé alongside a real-time tabletop RPG Party Tracke
 
 ## Local development
 
-The app uses Phoenix 1.7.26, LiveView 1.0.22, Ecto and SQLite. Use the versions in your checkout's `.tool-versions` and check `mix.exs` before compiling. The local pins match the production builder (Elixir 1.18.2 and Erlang/OTP 27.2.4). With mise, run `mise install` for the selected versions and use `mise exec -- mix ...` if needed. Install Hex, Rebar and a C build toolchain for native dependencies.
+The app uses Phoenix 1.8.19, LiveView 1.2.18, Ecto and SQLite. Use the versions in your checkout's `.tool-versions` and check `mix.exs` before compiling. The local pins match the production builder (Elixir 1.18.2 and Erlang/OTP 27.2.4). With mise, run `mise install` for the selected versions and use `mise exec -- mix ...` if needed. Install Hex, Rebar and a C build toolchain for native dependencies.
 
 From the project root, for a fresh local database without demo accounts, run
 

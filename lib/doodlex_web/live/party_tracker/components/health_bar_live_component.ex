@@ -24,6 +24,7 @@ defmodule Doodlex.PartyTracker.Components.Healthbar do
     end 
 
     hp_text = "#{current_hp} / #{assigns.max_hp}"
+    assigns = assign(assigns, bar_color: bar_color, bar_width: bar_width, hp_text: hp_text)
 
     ~H"""
     <div>
@@ -43,8 +44,8 @@ defmodule Doodlex.PartyTracker.Components.Healthbar do
               position: relative;
             }
             .bar {
-              <%= bar_color %>
-              <%= bar_width %>
+              <%= @bar_color %>
+              <%= @bar_width %>
               height: 65px;
               position: absolute;
               top: 5px;
@@ -56,7 +57,7 @@ defmodule Doodlex.PartyTracker.Components.Healthbar do
             }
             .hit {
               background: #cca49f;
-              <%= bar_width %>
+              <%= @bar_width %>
               height: 65px;
               position: absolute;
               top: 5px;
@@ -81,7 +82,7 @@ defmodule Doodlex.PartyTracker.Components.Healthbar do
         <div class="health-bar">
           <div id={"#{@id}-bar"} class="bar"></div>
           <div id={"#{@id}-hit"} class="hit"></div>
-          <div id={"#{@id}-hp"} class="hp"><%= hp_text %></div>
+          <div id={"#{@id}-hp"} class="hp"><%= @hp_text %></div>
         </div>
       </div>
     </div>

@@ -17,7 +17,7 @@ defmodule DoodlexWeb.CoreComponents do
   use Phoenix.Component
 
   alias Phoenix.LiveView.JS
-  import DoodlexWeb.Gettext
+  use Gettext, backend: DoodlexWeb.Gettext
 
   @doc """
   Renders top nav, with optional user menu. requires current user to work.
@@ -105,7 +105,7 @@ defmodule DoodlexWeb.CoreComponents do
 
   """
   attr :field, Phoenix.HTML.FormField
-  attr :rest, :global, include: ~w(type min autocomplete)
+  attr :rest, :global, include: ~w(type min autocomplete placeholder)
 
   def finput(assigns) do
     ~H"""

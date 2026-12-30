@@ -5,7 +5,7 @@ defmodule DoodlexWeb.Gettext do
   By using [Gettext](https://hexdocs.pm/gettext),
   your module gains a set of macros for translations, for example:
 
-      import DoodlexWeb.Gettext
+      use Gettext, backend: DoodlexWeb.Gettext
 
       # Simple translation
       gettext("Here is the string to translate")
@@ -20,5 +20,5 @@ defmodule DoodlexWeb.Gettext do
 
   See the [Gettext Docs](https://hexdocs.pm/gettext) for detailed usage.
   """
-  use Gettext, otp_app: :doodlex
+  use Gettext.Backend, otp_app: :doodlex
 end

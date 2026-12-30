@@ -32,27 +32,27 @@ defmodule Doodlex.MixProject do
   # Type `mix help deps` for examples and options.
   defp deps do
     [
-      {:bcrypt_elixir, "~> 3.0"},
-      {:phoenix, "~> 1.7.26"},
+      {:bcrypt_elixir, "~> 4.0.0"},
+      {:phoenix, "~> 1.8.19"},
       {:phoenix_ecto, "~> 4.7.1"},
       {:ecto_sql, "~> 3.15.0"},
       {:ecto_sqlite3, "~> 0.27.0"},
-      {:phoenix_html, "~> 3.3.5"},
-      {:phoenix_live_reload, "~> 1.2", only: :dev},
-      {:phoenix_live_view, "~> 1.0.22"},
-      {:floki, "~> 0.38.5", only: :test},
-      {:phoenix_live_dashboard, "~> 0.8.2"},
+      {:phoenix_html, "~> 4.4.0"},
+      {:phoenix_live_reload, "~> 1.7.0", only: :dev},
+      {:phoenix_live_view, "~> 1.2.18"},
+      {:lazy_html, "~> 0.1.17", only: :test},
+      {:phoenix_live_dashboard, "~> 0.9.1"},
       {:esbuild, "~> 0.8", runtime: Mix.env() == :dev},
       {:tailwind, "~> 0.2.0", runtime: Mix.env() == :dev},
       {:swoosh, "~> 1.32.0"},
       {:finch, "~> 0.25.0"},
-      {:telemetry_metrics, "~> 0.6"},
-      {:telemetry_poller, "~> 1.0"},
-      {:gettext, "~> 0.20"},
+      {:telemetry_metrics, "~> 1.2.0"},
+      {:telemetry_poller, "~> 1.3.0"},
+      {:gettext, "~> 1.1.0"},
       {:jason, "~> 1.4.5"},
-      {:dns_cluster, "~> 0.1.1"},
+      {:dns_cluster, "~> 0.3.1"},
       {:plug_cowboy, "~> 2.9.0"},
-      {:credo, "~> 1.7", only: [:dev, :test], runtime: false}
+      {:credo, "~> 1.7.19", only: [:dev, :test], runtime: false}
     ]
   end
 

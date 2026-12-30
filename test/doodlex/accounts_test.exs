@@ -25,6 +25,21 @@ defmodule Doodlex.AccountsTest do
     end
   end
 
+  @tag priority: :p0
+  test "bcrypt verifies a synthetic hash from bcrypt_elixir 3.1" do
+    user = %User{hashed_password: "$2b$04$HNwXoqEwNE6fowZOlwdeDeoWw25XsqgnvpLdThulRCGcAOsVcuBNq"}
+    assert User.valid_password?(user, valid_user_password())
+    refute User.valid_password?(user, "incorrect")
+    refute User.valid_password?(nil, valid_user_password())
+  end
+
+  @tag priority: :p1
+  test "password changes enforce the bcrypt byte limit for multibyte text" do
+    password = String.duplicate("é", 36)
+    assert %{valid?: true} = User.password_changeset(%User{}, %{password: password})
+    assert %{valid?: false} = User.password_changeset(%User{}, %{password: password <> "a"})
+  end
+
   describe "get_user_by_email_and_password/2" do
     @tag priority: :p0
     test "does not return the user if the email does not exist" do

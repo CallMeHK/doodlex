@@ -43,7 +43,7 @@ defmodule DoodlexWeb do
         layouts: [html: DoodlexWeb.Layouts]
 
       import Plug.Conn
-      import DoodlexWeb.Gettext
+      use Gettext, backend: DoodlexWeb.Gettext
 
       unquote(verified_routes())
     end
@@ -85,7 +85,7 @@ defmodule DoodlexWeb do
       import Phoenix.HTML
       # Core UI components and translation
       import DoodlexWeb.CoreComponents
-      import DoodlexWeb.Gettext
+      use Gettext, backend: DoodlexWeb.Gettext
 
       # Shortcut for generating JS commands
       alias Phoenix.LiveView.JS
