@@ -48,7 +48,11 @@ The installer preserves unrelated hooks. For manual integration, pass the messag
 
 ### Workstation
 
-Install rsync locally and on the droplet. Staged releases check the remote rsync command during preflight before Git publishes. With rsync unavailable, use `DOODLEX_FULL_UPLOAD=1` for the archive path. Use Git, SSH with the pinned `doodlex` host key and agent, curl, tar, sha256sum and local rootless Podman on x86-64 Linux. Install the [test dependencies](../README.md#verification). Put the public HTTPS origin in `.local-ops/site-url` or set `DOODLEX_URL`. Smoke mode validates the test selection and URL alongside the read-only SSH revision check. Plain `./deploy` skips browser checks and only checks public HTTPS if configured.
+Install rsync on the workstation. The [release tests](../ops/test_speed.py) run it locally even when you select a full archive upload.
+
+The default staged transfer also requires rsync on the droplet. Preflight checks for it before Git publishes. If the droplet lacks rsync, run `env DOODLEX_FULL_UPLOAD=1 mise exec -- ./release --smoke` to send the full archive over SSH.
+
+Use Git, SSH with the pinned `doodlex` host key and agent, curl, tar, sha256sum and local rootless Podman on x86-64 Linux. Install the [test dependencies](../README.md#verification). Put the public HTTPS origin in `.local-ops/site-url` or set `DOODLEX_URL`. Smoke mode validates the test selection and URL alongside the read-only SSH revision check. Plain `./deploy` skips browser checks and only checks public HTTPS if configured.
 
 On this workstation Codex may lack permission for nested user namespaces. With the local user Podman socket active, use `env DOODLEX_PODMAN_REMOTE=1 ./deploy --smoke` from Fish or sh. Keep the socket private and local. No registry push, VM, CI runner or container runtime on the server is required.
 
