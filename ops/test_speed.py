@@ -63,7 +63,8 @@ for file in app.css utilities.css app.js; do echo "$file" > "priv/static/assets/
             mix.chmod(0o755)
 
             def build(**changes):
-                env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", MIX_ENV="test", DOODLEX_COLD="0")
+                env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", MIX_ENV="test",
+                           NODE_ENV="development", DOODLEX_COLD="0")
                 env.update(changes)
                 shutil.rmtree(root / "priv", ignore_errors=True)
                 result = subprocess.run(["./cache-assets", "cache"], cwd=root, env=env,
