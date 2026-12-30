@@ -21,7 +21,7 @@ trap cleanup EXIT
 mkdir "$work/src"
 git archive "$sha" -- mix.exs mix.lock VERSION config lib assets priv rel > "$work/source.tar"
 tar xf "$work/source.tar" -C "$work/src"
-cp ops/Containerfile ops/test-release "$work/src/"
+cp ops/Containerfile ops/test-release ops/asset-tools "$work/src/"
 pod build --layers --platform linux/amd64 -t "localhost/doodlex:$sha" "$work/src"
 container=$(pod create "localhost/doodlex:$sha" /bin/true)
 pod cp "$container:/release.tar.gz" "$out"

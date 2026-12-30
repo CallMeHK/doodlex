@@ -1,0 +1,43 @@
+#!/bin/sh
+# Shared by the disposable Linux x86-64 check snapshot and the Podman builder.
+set -eu
+tailwind=5bd251041e090d38a0843af2db5ba46859b51f588aca0ec7546f512479889f64
+esbuild=1ad6f4ccf8bd5498fe0c45d5b5359f7c4057592ac252e638686f8b45a90f8281
+
+verify() {
+  printf '%s  %s\n' "$1" "$2" | sha256sum --check -
+}
+
+# Never execute a checkout binary to determine its version. Verify the copy first.
+stage() {
+  name=$1
+  digest=$2
+  dest="_build/$name-linux-x64"
+  if [ -n "$cache" ] && [ -f "$cache/$name-linux-x64" ]; then
+    cp "$cache/$name-linux-x64" "$dest"
+    if verify "$digest" "$dest" >/dev/null 2>&1; then
+      chmod +x "$dest"
+      return
+    fi
+    chmod u+w "$dest"
+    echo "Ignoring stale $name binary. Fetching pinned version." >&2
+  fi
+  case "$name" in
+    tailwind)
+      curl -fsSL --retry 3 https://github.com/tailwindlabs/tailwindcss/releases/download/v3.3.2/tailwindcss-linux-x64 -o "$dest" ;;
+    esbuild)
+      curl -fsSL --retry 3 https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.17.11.tgz -o _build/esbuild.tgz
+      tar xOf _build/esbuild.tgz package/bin/esbuild > "$dest" ;;
+  esac
+  verify "$digest" "$dest"
+  chmod +x "$dest"
+}
+
+cache=${1:-}
+mkdir -p _build
+stage tailwind "$tailwind"
+stage esbuild "$esbuild"
+mix assets.setup
+# Refuse drift if Mix configuration caused either installer to replace a tool.
+verify "$tailwind" _build/tailwind-linux-x64
+verify "$esbuild" _build/esbuild-linux-x64

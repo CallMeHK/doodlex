@@ -7,12 +7,8 @@ COPY mix.exs mix.lock ./
 COPY config/config.exs config/prod.exs config/
 RUN echo 0.0.0 > VERSION && mix deps.get --only prod --check-locked
 RUN mix deps.compile
-RUN curl -fsSL --retry 3 https://github.com/tailwindlabs/tailwindcss/releases/download/v3.3.2/tailwindcss-linux-x64 -o _build/tailwind-linux-x64 && \
-    echo "5bd251041e090d38a0843af2db5ba46859b51f588aca0ec7546f512479889f64  _build/tailwind-linux-x64" | sha256sum -c - && \
-    curl -fsSL --retry 3 https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.17.11.tgz -o /tmp/esbuild.tgz && \
-    tar xOf /tmp/esbuild.tgz package/bin/esbuild > _build/esbuild-linux-x64 && \
-    echo "1ad6f4ccf8bd5498fe0c45d5b5359f7c4057592ac252e638686f8b45a90f8281  _build/esbuild-linux-x64" | sha256sum -c - && \
-    chmod +x _build/*-linux-x64 && mix assets.setup
+COPY asset-tools /asset-tools
+RUN /asset-tools
 COPY VERSION ./
 COPY assets assets
 COPY priv priv

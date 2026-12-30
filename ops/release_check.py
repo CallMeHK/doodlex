@@ -6,8 +6,8 @@ import json
 import os
 from pathlib import Path
 import platform
-import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,13 +84,21 @@ def check(source, cold):
     key = fingerprint(source, toolchain)
     prepare_dependencies(source, CACHE, key, cold, run)
 
-    # Reuse installed tool binaries only. Rebuild both profiles and JS in ./check.
-    for binary in (ROOT / "_build").glob("*-linux-x64"):
-        if binary.name in ("tailwind-linux-x64", "esbuild-linux-x64"):
-            shutil.copy2(binary, source / "_build" / binary.name)
-    run("mix", "assets.setup")
+    run("./ops/asset-tools", str(ROOT / "_build"))
     run("npm", "--prefix", "test/browser", "ci", "--prefer-offline", "--no-audit", "--no-fund")
-    run("./check")
+    try:
+        run("./check")
+    except subprocess.CalledProcessError:
+        results = source / "test/browser/test-results"
+        if results.is_dir():
+            # Keep diagnostics outside the disposable snapshot, private per failure.
+            try:
+                private = Path(tempfile.mkdtemp(prefix=f"failure-{revision[:12]}-", dir=CACHE))
+                saved = results.rename(private / "test-results")
+                print(f"Private Playwright results saved in {saved}", file=sys.stderr)
+            except OSError as error:
+                print(f"Could not retain Playwright results: {error}", file=sys.stderr)
+        raise
     if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip() != revision:
         raise SystemExit("HEAD changed during verification. Check the new release before pushing.")
 

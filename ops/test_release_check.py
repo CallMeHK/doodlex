@@ -1,4 +1,5 @@
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -80,3 +81,77 @@ class ReleaseCacheTest(unittest.TestCase):
         release.prepare_dependencies(self.fresh, self.cache, "key", False, run)
         run.assert_not_called()
         self.assertTrue((self.fresh / "_build/test/lib/phoenix/ebin/module.beam").is_file())
+
+
+class ReleaseSnapshotTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.cache = self.root / "tmp/release-check"
+        self.cache.mkdir(parents=True)
+        self.enterContext(patch.object(release, "ROOT", self.root))
+        self.enterContext(patch.object(release, "CACHE", self.cache))
+        self.enterContext(patch.object(release, "prepare_dependencies"))
+        self.enterContext(patch.object(release, "fingerprint", return_value="key"))
+        self.enterContext(patch.object(release.subprocess, "check_output", return_value="a" * 40))
+        self.run_command = self.enterContext(patch.object(release.subprocess, "run"))
+        self.messages = self.enterContext(patch("builtins.print"))
+        (self.root / "_build").mkdir()
+
+    def test_p1_warm_and_cold_checks_use_production_asset_installer(self):
+        for cold in (False, True):
+            with self.subTest(cold=cold), tempfile.TemporaryDirectory(dir=self.cache) as tmp:
+                self.run_command.reset_mock()
+                release.check(Path(tmp), cold)
+                commands = [c.args[0] for c in self.run_command.call_args_list]
+                self.assertEqual(commands[-3], ("./ops/asset-tools", str(self.root / "_build")))
+                self.assertEqual(commands[-1], ("./check",))
+
+    def test_p1_failed_check_preserves_private_traces_after_snapshot_cleanup(self):
+        error = subprocess.CalledProcessError(1, "./check")
+
+        def command(cmd, **kwargs):
+            if cmd == ("./check",):
+                trace = kwargs["cwd"] / "test/browser/test-results/test-name/trace.zip"
+                trace.parent.mkdir(parents=True)
+                trace.write_bytes(b"diagnostic")
+                raise error
+
+        self.run_command.side_effect = command
+        with tempfile.TemporaryDirectory(dir=self.cache) as tmp:
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                release.check(Path(tmp), False)
+        self.assertIs(failure.exception, error)
+        trace, = self.cache.rglob("trace.zip")
+        self.assertEqual(trace.read_bytes(), b"diagnostic")
+        self.assertEqual(trace.relative_to(self.cache).parts[-3:], ("test-results", "test-name", "trace.zip"))
+        self.assertEqual(trace.parents[2].stat().st_mode & 0o777, 0o700)
+        self.assertIn(str(trace.parents[1]), str(self.messages.call_args_list))
+
+
+class AssetToolsTest(unittest.TestCase):
+    def test_p1_stale_binary_and_bad_download_are_rejected_before_mix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / "cache"
+            cache.mkdir()
+            stale = cache / "tailwind-linux-x64"
+            stale.write_text("stale")
+            # A failed checksum must trigger a download. This stub supplies bad bytes.
+            curl = root / "curl"
+            curl.write_text("#!/bin/sh\necho corrupt > _build/tailwind-linux-x64\n")
+            curl.chmod(0o755)
+            mix = root / "mix"
+            mix.write_text("#!/bin/sh\ntouch mix-ran\n")
+            mix.chmod(0o755)
+            result = subprocess.run(
+                [Path(__file__).with_name("asset-tools").resolve(), cache],
+                cwd=root, env=dict(os.environ, PATH=f"{root}:{os.environ['PATH']}"),
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Ignoring stale tailwind", result.stderr)
+            self.assertEqual((root / "_build/tailwind-linux-x64").read_text(), "corrupt\n")
+            self.assertFalse((root / "mix-ran").exists())
+            self.assertEqual(stale.read_text(), "stale")

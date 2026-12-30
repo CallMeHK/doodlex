@@ -119,7 +119,7 @@ ExUnit uses Ecto SQL Sandbox and `doodlex_test.db`. Keep tests that write to SQL
 
 [Local Playwright](test/browser/playwright.config.js) starts a separate [test server](test/browser/server.exs) on `127.0.0.1:4002` with a fresh in-memory SQLite database. Keep that port free. It runs migrations and creates test fixtures. The [local workflows](test/browser/site.spec.js) cover alias lookup, real-time HP updates across tabs, reload persistence, GM login and campaign edits, logout, guest character management, cancellation and responsive images. The [public checks](test/browser/public.spec.js) also run locally.
 
-Failed local browser tests retain a trace under `test/browser/test-results/`. From `test/browser`, open one with `npx playwright show-trace <path-to-trace.zip>`. Keep these traces private.
+Failed local browser tests retain a trace under `test/browser/test-results/`. For `./check release`, failed runs print the private results directory under `tmp/release-check/failure-*/test-results/` before the snapshot is removed. From `test/browser`, open one with `npx playwright show-trace <path-to-trace.zip>`. Keep these traces private.
 
 ### Test priorities
 
