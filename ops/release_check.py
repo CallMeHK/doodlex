@@ -89,6 +89,10 @@ def check(source, cold):
     key = fingerprint(source, toolchain)
     prepare_dependencies(source, CACHE, key, cold, run)
 
+    # Share the workstation with Podman. Leave dependency compiler inputs unchanged.
+    if "DOODLEX_CHECK_REVISION" in os.environ:
+        env.setdefault("ERL_FLAGS", "+S 4:4 +sbwt none +sbwtdcpu none +sbwtdio none")
+
     run("./ops/asset-tools", str(ROOT / "_build"))
     run("npm", "--prefix", "test/browser", "ci", "--prefer-offline", "--no-audit", "--no-fund")
     # Initialize WAL once before the Ecto pool races to change journal mode.

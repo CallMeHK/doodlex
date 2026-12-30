@@ -50,7 +50,9 @@ Use Git, SSH with the pinned `doodlex` host key and agent, curl, tar, sha256sum 
 
 On this workstation Codex may lack permission for nested user namespaces. With the local user Podman socket active, use `env DOODLEX_PODMAN_REMOTE=1 ./deploy --smoke` from Fish or sh. Keep the socket private and local. No registry push, VM, CI runner or container runtime on the server is required.
 
-The deployer uses a private SSH control socket per run and closes it after remote cleanup, including on failure. A three-minute idle timeout covers interrupted runs. Production Playwright uses two workers across the six anonymous checks. The local browser suite keeps its single worker. The offline Git hook tests use separate temporary repositories in asynchronous ExUnit modules, while SQLite writers remain serial.
+The deployer uses a private SSH control socket per run and closes it after remote cleanup, including on failure. A three-minute idle timeout covers interrupted runs. Production Playwright uses two workers across the six anonymous checks. Local Playwright runs the public reads and site workflows in parallel by file. Keep all fixture writes in site.spec.js so they execute sequentially. The offline Git hook tests use separate temporary repositories in asynchronous ExUnit modules, while SQLite writers remain serial.
+
+During a release the host test VM and Podman app compilation each use four Erlang schedulers with idle spinning disabled. The host respects an existing `ERL_FLAGS` setting. Standalone checks, dependency cache inputs, the archive rehearsal and the droplet runtime retain their usual settings.
 
 ### What changes
 

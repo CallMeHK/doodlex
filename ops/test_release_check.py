@@ -107,6 +107,27 @@ class ReleaseSnapshotTest(unittest.TestCase):
                 release.check(self.root, False)
         self.run_command.assert_not_called()
 
+    def test_p1_parallel_checks_limit_schedulers_without_overriding_operator_flags(self):
+        for parallel, override, expected in (
+            (True, None, "+S 4:4 +sbwt none +sbwtdcpu none +sbwtdio none"),
+            (True, "+S 2:2", "+S 2:2"),
+            (False, None, None),
+        ):
+            with self.subTest(parallel=parallel, override=override), patch.dict(os.environ):
+                os.environ.pop("ERL_FLAGS", None)
+                os.environ.pop("DOODLEX_CHECK_REVISION", None)
+                if parallel:
+                    os.environ["DOODLEX_CHECK_REVISION"] = "a" * 40
+                if override:
+                    os.environ["ERL_FLAGS"] = override
+                with tempfile.TemporaryDirectory(dir=self.cache) as tmp:
+                    release.check(Path(tmp), False)
+                command = self.run_command.call_args
+                self.assertEqual(command.args[0], ("./check",))
+                self.assertEqual(command.kwargs["env"].get("ERL_FLAGS"), expected)
+                self.assertNotIn("DOODLEX_CHECK_REVISION", command.kwargs["env"])
+                self.assertEqual(os.getenv("ERL_FLAGS"), override)
+
     def test_p1_warm_and_cold_checks_use_production_asset_installer(self):
         for cold in (False, True):
             with self.subTest(cold=cold), tempfile.TemporaryDirectory(dir=self.cache) as tmp:

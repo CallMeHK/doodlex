@@ -15,7 +15,9 @@ COPY priv priv
 COPY lib lib
 COPY rel rel
 COPY config/runtime.exs config/
-RUN mix compile && mix assets.deploy && mix release
+# Limit only the build VM while the host runs the full local suite.
+RUN export ERL_FLAGS="+S 4:4 +sbwt none +sbwtdcpu none +sbwtdio none" && \
+    mix compile && mix assets.deploy && mix release
 WORKDIR /app/_build/prod/rel/doodlex
 # The original PM2 baseline opens Markdown relative to bin/server's working directory.
 RUN if [ "$(cat /app/VERSION)" = 0.2.0 ]; then ln -s ../lib/doodlex-0.2.0/priv bin/priv; fi
