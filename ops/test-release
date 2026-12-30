@@ -6,8 +6,22 @@ tar xzf /release.tar.gz
 export DATABASE_PATH="$PWD/test.db" RELEASE_DISTRIBUTION=none
 SECRET_KEY_BASE=$(head -c 64 /dev/urandom | base64 -w0)
 export SECRET_KEY_BASE
-bin/migrate
+# Switch the fresh file to WAL before the two migration connections open.
 bin/doodlex eval '
+  alias Exqlite.Sqlite3
+  path = System.fetch_env!("DATABASE_PATH")
+  false = File.exists?(path)
+  {:ok, db} = Sqlite3.open(path)
+  :ok = Sqlite3.execute(db, "PRAGMA journal_mode=WAL")
+  :ok = Sqlite3.close(db)
+
+  # Verify the mode persisted across connections on the still-empty database.
+  {:ok, db} = Sqlite3.open(path)
+  {:ok, query} = Sqlite3.prepare(db, "PRAGMA journal_mode")
+  {:row, ["wal"]} = Sqlite3.step(db, query)
+  :ok = Sqlite3.release(db, query)
+  :ok = Sqlite3.close(db)
+
   true = Bcrypt.verify_pass("probe", Bcrypt.hash_pwd_salt("probe"))
   root = Application.app_dir(:doodlex, "priv/static")
   latest = Path.join(root, "cache_manifest.json") |> File.read!() |> Jason.decode!() |> Map.fetch!("latest")
@@ -15,6 +29,15 @@ bin/doodlex eval '
     true = File.regular?(Path.join(root, Map.fetch!(latest, name)))
   end
 '
+# Ecto can reconnect and exit successfully after an initial lock error.
+status=0
+bin/migrate >migrate.log 2>&1 || status=$?
+cat migrate.log
+[ "$status" -eq 0 ] || exit "$status"
+if grep -Fiq 'database is locked' migrate.log; then
+  echo "SQLite lock during release rehearsal" >&2
+  exit 1
+fi
 bin/server &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT

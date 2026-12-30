@@ -158,6 +158,7 @@ case "$1" in
     if [ "$FAIL" = drift ] && [ -f sent ]; then echo stale; else echo "$SHA"; fi ;;
 esac""",
                     "review": """
+test "$DOODLEX_PREFLIGHT_RSYNC" = true
 echo "$OLD" > "$(dirname "$3")/old"
 tar czf "$3" deploy""",
                     "rsync": """

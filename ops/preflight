@@ -10,7 +10,15 @@ if [ "${DOODLEX_PREFLIGHT_SMOKE:-false}" = true ]; then
   selection=$!
 fi
 status=0
-old=$(./ops/ssh doodlex 'basename "$(readlink -e /opt/doodlex/current)"') || status=$?
+probe='basename "$(readlink -e /opt/doodlex/current)"'
+if [ "${DOODLEX_PREFLIGHT_RSYNC:-false}" = true ]; then
+  probe='command -v rsync >/dev/null || {
+    echo "Missing rsync on droplet. Retry with DOODLEX_FULL_UPLOAD=1." >&2
+    exit 1
+  }
+  '"$probe"
+fi
+old=$(./ops/ssh doodlex "$probe") || status=$?
 if [ -n "${selection:-}" ]; then wait "$selection"; fi
 [ "$status" -eq 0 ] && [ "${#old}" -eq 40 ] && echo "$old" | grep -Eq '^[0-9a-f]{40}$' ||
   { echo "Cannot read current systemd release." >&2; exit 1; }

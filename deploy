@@ -27,6 +27,9 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+DOODLEX_PREFLIGHT_RSYNC=false
+if "$publish" && [ "${DOODLEX_FULL_UPLOAD:-0}" != 1 ]; then DOODLEX_PREFLIGHT_RSYNC=true; fi
+export DOODLEX_PREFLIGHT_RSYNC
 export DOODLEX_SSH_CONTROL="$work/control"
 export DOODLEX_PREFLIGHT_SMOKE="$smoke" DOODLEX_URL="$site"
 target=$(git rev-parse --verify HEAD)
@@ -60,7 +63,7 @@ else
   check_master
   if [ "$old" != "$target" ]; then
     "$publish" || ./ops/build "$target" "$work/release.tar.gz"
-    if "$publish" && [ "${DOODLEX_FULL_UPLOAD:-0}" != 1 ]; then
+    if "$DOODLEX_PREFLIGHT_RSYNC"; then
       mkdir "$work/tree"
       tar --no-same-owner -xzpf "$work/release.tar.gz" -C "$work/tree"
       digest=$(python3 "$work/activate.py" --tree-digest "$work/tree")
