@@ -21,8 +21,12 @@ Requires the initialized systemd layout above. Use the first-time procedure if P
 Install the local commit and [review hooks](../README.md#independent-review-before-push) with `./review --install`, including on clones with the old hook. Use [versioned commits](../README.md#versioned-commits) on `master`. The last unversioned Doodlex commit is `a20c78e` with a baseline of 0.1.0. No history rewrite is needed.
 
 ```sh
-mise exec -- ./check release && git push origin master && ./deploy --smoke
+mise exec -- ./release --smoke
 ```
+
+Use this command on local master with origin set to `https://github.com/CallMeHK/doodlex.git` and an up-to-date origin/master tracking ref. For the local Podman socket run `env DOODLEX_PODMAN_REMOTE=1 mise exec -- ./release --smoke`. The release command checks the installed hooks against the committed tools. When changing the hooks or rubric, first run `./review origin/master HEAD` and resolve any rejection before refreshing with `./review --install`.
+
+After read-only preflight, Git negotiates the exact outgoing master update. The installed hook verifies that range, privacy and metadata, then runs the full checks, independent review and Podman build concurrently for the same SHA. It waits for all three and rejects a changed HEAD or missing archive. A failed gate can leave other jobs running until they finish. The temporary archive is discarded on exit. On success the deployer verifies GitHub master and uploads that same tested archive. Use `./deploy --smoke` for an already published commit, including retries after upload failures. Ordinary pushes retain the independent reviewer alone alongside metadata and privacy checks.
 
 [Release checks](../ops/release_check.py) export committed HEAD into a new temporary directory. They run the full suite, including fresh app compilation, disposable SQLite, both Tailwind profiles, JS and Chromium. npm installs from the browser lockfile. Local edits stay out of the snapshot. Use plain `./check` when testing uncommitted changes.
 
@@ -36,7 +40,7 @@ Git calls the hook before it updates a branch. Existing branches use the previou
 
 Every new commit must carry one `Impact` and one numeric `SemVer` trailer matching its own `VERSION` file. The tip must advance by at least the largest impact since the destination tip. This permits a secondary remote to catch up on multiple releases. Invalid metadata, P0/P1 findings and incomplete review stop the entire push. Fix invalid metadata on the unpublished commit itself. For code defects, correct the issue, retest and commit the correction before pushing again. P2–P4 suggestions can wait.
 
-Keep the commands chained so a failed review or push stops deployment. The hook is local to this clone. GitHub web edits, other clones without the hook and clients that skip hooks fall outside it. Running `./deploy` separately checks the pushed revision and starts deployment without performing a retrospective review.
+A failed review or push stops deployment. The hook is local to this clone. GitHub web edits, other clones without the hook and clients that skip hooks fall outside it. Running `./deploy` separately checks the pushed revision and starts deployment without performing a retrospective review.
 
 The installer preserves unrelated hooks. For manual integration, pass the message path to `./commit --check-message "$1"` from commit-msg. For pre-push, save Git's reference updates once, then feed the same bytes to your other hook and `./review --pre-push "$1" "$2"`. These arguments identify the remote and destination URL. Propagate either failure. The reviewer reads a Git diff and a `git archive` snapshot. Revisit snapshot generation if adding `export-ignore` or `export-subst` attributes, since those can omit or rewrite context files.
 

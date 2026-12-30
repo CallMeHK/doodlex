@@ -3,7 +3,9 @@ set -eu
 cd "$(dirname "$0")"
 smoke=false
 rollback=false
-if [ "${1:-}" = --rollback ]; then rollback=true; shift; fi
+publish=false
+if [ "${1:-}" = --release ]; then publish=true; shift; fi
+if ! "$publish" && [ "${1:-}" = --rollback ]; then rollback=true; shift; fi
 if [ "${1:-}" = --smoke ]; then smoke=true; shift; fi
 [ "$#" -eq 0 ] || { echo "Usage: ./deploy [--rollback] [--smoke]" >&2; exit 2; }
 
@@ -47,9 +49,14 @@ else
   [ "$version" = "$trailer" ] && echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
     fail "Committed VERSION must match the release SemVer trailer."
   git merge-base --is-ancestor "$old" "$target" || fail "Not a fast-forward from $old."
+  if "$publish"; then
+    [ "$(git remote get-url --push --all origin)" = https://github.com/CallMeHK/doodlex.git ] ||
+      fail "Expected a single GitHub push URL for origin."
+    ./review --publish "$target" "$work/release.tar.gz"
+  fi
   check_master
   if [ "$old" != "$target" ]; then
-    ./ops/build "$target" "$work/release.tar.gz"
+    "$publish" || ./ops/build "$target" "$work/release.tar.gz"
     digest=$(sha256sum "$work/release.tar.gz")
     upload=$(remote 'mktemp /opt/doodlex/upload.XXXXXXXXXX')
     if [ "${#upload}" -ne 30 ] || ! echo "$upload" | grep -Eq '^/opt/doodlex/upload\.[[:alnum:]]{10}$'; then upload=; fail "Invalid upload path."; fi

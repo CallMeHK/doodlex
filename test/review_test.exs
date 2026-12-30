@@ -396,3 +396,92 @@ defmodule Doodlex.ReviewInstallTest do
     assert File.read!(path) == "custom"
   end
 end
+
+defmodule Doodlex.ReleaseTest do
+  use Doodlex.ReviewCase, async: true
+
+  setup %{tmp_dir: dir} do
+    File.mkdir!(Path.join(dir, "ops"))
+
+    for {name, body} <- [
+          {"check",
+           ~S"""
+           test "$1" = release
+           test "$DOODLEX_CHECK_REVISION" = "$(git rev-parse HEAD)"
+           touch checking
+           for i in $(seq 1 100); do
+             if test -f building; then break; fi
+             sleep 0.05
+           done
+           test -f building
+           test ! -f fail-check
+           """},
+          {"ops/build",
+           ~S"""
+           test "$1" = "$(git rev-parse HEAD)"
+           touch building
+           for i in $(seq 1 100); do
+             if test -f checking; then break; fi
+             sleep 0.05
+           done
+           test -f checking
+           test ! -f fail-build
+           echo "$1" > "$2"
+           """}
+        ] do
+      path = Path.join(dir, name)
+      File.write!(path, "#!/bin/sh\nset -eu\n" <> body)
+      File.chmod!(path, 0o755)
+    end
+
+    :ok
+  end
+
+  defp publish(dir) do
+    run(dir, Path.join(dir, "review"), ["--publish", git!(dir, ~w(rev-parse HEAD)), "artifact"])
+  end
+
+  @tag priority: :p0
+  test "concurrent gates publish only the reviewed and built revision", %{tmp_dir: dir} do
+    commit(dir, "good")
+    assert {output, 0} = publish(dir)
+    assert output =~ "Reviewed good"
+    assert remote_tip(dir) == git!(dir, ~w(rev-parse HEAD))
+    assert String.trim(File.read!(Path.join(dir, "artifact"))) == remote_tip(dir)
+  end
+
+  for failure <- ~w(fail-check fail-build P1) do
+    @tag priority: :p0
+    test "blocks release on #{failure}", %{tmp_dir: dir} do
+      base = remote_tip(dir)
+      commit(dir, unquote(failure))
+      File.touch!(Path.join(dir, unquote(failure)))
+      assert {output, 1} = publish(dir)
+      assert output =~ "Reviewed " <> unquote(failure)
+      assert remote_tip(dir) == base
+    end
+  end
+
+  @tag priority: :p0
+  test "rejects a negotiated remote base different from origin/master", %{tmp_dir: dir} do
+    base = remote_tip(dir)
+    commit(dir, "first")
+    git!(dir, ~w(push origin master))
+    published = remote_tip(dir)
+    git!(dir, ["update-ref", "refs/remotes/origin/master", base])
+    commit(dir, "second")
+    assert {output, 1} = publish(dir)
+    assert output =~ "Unexpected outgoing release range"
+    assert remote_tip(dir) == published
+    refute File.exists?(Path.join(dir, "checking"))
+  end
+
+  @tag priority: :p1
+  test "stale installed reviewer cannot publish", %{tmp_dir: dir} do
+    commit(dir, "good")
+    File.write!(Path.join(dir, "review"), "\n", [:append])
+    assert {output, 1} = publish(dir)
+    assert output =~ "Stale installed reviewer"
+    refute File.exists?(Path.join(dir, "checking"))
+  end
+end

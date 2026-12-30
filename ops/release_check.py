@@ -66,6 +66,8 @@ def prepare_dependencies(source, cache, key, cold, run):
 
 def check(source, cold):
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if revision != os.environ.get("DOODLEX_CHECK_REVISION", revision):
+        raise SystemExit("HEAD differs from the outgoing release.")
     print("Checking committed release", revision, flush=True)
     with tempfile.TemporaryFile() as archive:
         subprocess.run(["git", "archive", revision], cwd=ROOT, stdout=archive, check=True)
@@ -74,6 +76,7 @@ def check(source, cold):
 
     # Keep Mix's build, dependencies and test paths inside this disposable snapshot.
     env = dict(os.environ, MIX_ENV="test")
+    env.pop("DOODLEX_CHECK_REVISION", None)
     for name in ("MIX_BUILD_ROOT", "MIX_BUILD_PATH", "MIX_DEPS_PATH", "MIX_TEST_PARTITION", "ERL_LIBS"):
         env.pop(name, None)
 

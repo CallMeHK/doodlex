@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Run the independent Doodlex reviewer manually or as a Git pre-push hook."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import time
 import io
 import json
 import os
@@ -31,7 +33,7 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 
-def install():
+def install(verify=False):
     if subprocess.run(
         ["git", "config", "--get", "core.hooksPath"], stdout=subprocess.DEVNULL
     ).returncode == 0:
@@ -44,6 +46,15 @@ def install():
             raise ValueError(f"Existing {path} preserved. See docs/deployment.md for hook integration.")
     # Pin the hook's code and rubric independently of whichever branch is checked out.
     installed = common / "doodlex-review"
+    if verify:
+        for path, content in hooks.items():
+            if not os.access(path, os.X_OK) or path.read_text() != content:
+                raise ValueError("Missing or stale hook. Run ./review --install after review.")
+        for path in (Path("review"), Path("commit"), SKILL_PATH / "SKILL.md",
+                     SKILL_PATH / "LICENSE", SKILL_PATH / "verdict.schema.json"):
+            if (installed / path).read_bytes() != (ROOT / path).read_bytes():
+                raise ValueError("Stale installed reviewer. Run ./review --install after review.")
+        return
     (installed / SKILL_PATH).mkdir(parents=True, exist_ok=True)
     for name in ("SKILL.md", "LICENSE", "verdict.schema.json"):
         shutil.copyfile(SKILL / name, installed / SKILL_PATH / name)
@@ -125,7 +136,7 @@ cannot inspect the patch. The caller derives the verdict from your findings.
         "--output-schema", str(SKILL / "verdict.schema.json"),
         "--output-last-message", str(report), "-",
     ]
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "SSH_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "SSH_", "DOODLEX_RELEASE_"))}
     result = subprocess.run(command, cwd=folder, input=prompt, text=True, env=env,
                             capture_output=True, timeout=600)
     if result.returncode:
@@ -174,10 +185,65 @@ def review(base, tip):
     print("APPROVED. Any P2–P4 findings are advisory.")
 
 
+def check_target(tip):
+    if git("symbolic-ref", "HEAD").strip() != b"refs/heads/master" or commit("HEAD") != tip:
+        raise ValueError("Release requires the selected commit on master.")
+    git("diff", "--quiet", tip, "--", "check", "deploy", "release", "ops", "review",
+        "commit", str(SKILL_PATH), "test/browser")
+
+
+def publish(tip, archive):
+    check_target(tip)
+    install(verify=True)
+    base = commit("refs/remotes/origin/master")
+    git("merge-base", "--is-ancestor", base, tip)
+    if base == tip or archive.exists():
+        raise ValueError("Expected a new release and a fresh output path. Use ./deploy for retries.")
+    env = dict(os.environ, DOODLEX_RELEASE_ARCHIVE=str(archive.absolute()),
+               DOODLEX_RELEASE_BASE=base, DOODLEX_RELEASE_TIP=tip)
+    subprocess.run(["git", "push", "--no-follow-tags", "origin", f"{tip}:refs/heads/master"],
+                   env=env, check=True)
+    check_target(tip)
+    if not archive.is_file():
+        raise ValueError("No release produced by the pre-push hook.")
+
+
+def release_gates(remote):
+    base, tip = os.environ["DOODLEX_RELEASE_BASE"], os.environ["DOODLEX_RELEASE_TIP"]
+    updates = [line.split() for line in sys.stdin]
+    if remote != "origin" or updates != [[tip, tip, "refs/heads/master", base]]:
+        raise ValueError("Unexpected outgoing release range. Fetch and inspect origin/master.")
+    check_target(tip)
+    check_private_paths(base, tip)
+    subprocess.run([ROOT / "commit", "--check-push", base, tip], check=True)
+    archive = Path(os.environ["DOODLEX_RELEASE_ARCHIVE"])
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "DOODLEX_RELEASE_"))}
+
+    def run(*command):
+        subprocess.run(command, env=dict(env, DOODLEX_CHECK_REVISION=tip),
+                       stdin=subprocess.DEVNULL, check=True)
+
+    def timed(name, fn, *args):
+        start = time.monotonic()
+        fn(*args)
+        print(f"Release gate {name} passed in {time.monotonic() - start:.1f}s", flush=True)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        reviewer = pool.submit(timed, "review", review, base, tip)
+        checks = pool.submit(timed, "checks", run, "./check", "release")
+        build = pool.submit(timed, "build", run, "./ops/build", tip, str(archive))
+        for job in (reviewer, checks, build):
+            job.result()
+    check_target(tip)
+    if not archive.is_file() or not archive.stat().st_size:
+        raise ValueError("Missing release archive.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--install", action="store_true", help="install commit and pre-push hooks")
+    mode.add_argument("--publish", nargs=2, help=argparse.SUPPRESS)
     mode.add_argument("--pre-push", nargs=2, help=argparse.SUPPRESS)
     parser.add_argument("base", nargs="?", default="origin/master")
     parser.add_argument("tip", nargs="?", default="HEAD")
@@ -186,6 +252,10 @@ def main():
         os.chdir(ROOT)
     if args.install:
         install()
+    elif args.publish:
+        publish(args.publish[0], Path(args.publish[1]))
+    elif args.pre_push is not None and "DOODLEX_RELEASE_ARCHIVE" in os.environ:
+        release_gates(args.pre_push[0])
     elif args.pre_push is not None:
         ranges = dict.fromkeys(outgoing(*args.pre_push))
         for base, tip in ranges:

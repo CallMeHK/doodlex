@@ -47,10 +47,10 @@ The [deployment guide](docs/deployment.md) covers the verified launch chain, mig
 Run `./review --install` once per clone and again when upgrading from the old review-only hook. With the intended release [committed](#versioned-commits) on `master`, run the [local checks](#verification), push through independent review, then deploy with the [production browser checks](#production-browser-checks).
 
 ```sh
-mise exec -- ./check release && git push origin master && ./deploy --smoke
+mise exec -- ./release --smoke
 ```
 
-Git stops a rejected push before updating the remote. The command chain stops there too. The [deployment guide](docs/deployment.md#one-command-deployment) explains the build, backup, systemd switch and checks. Use `./deploy --rollback --smoke` to return to the previous compatible release.
+Git stops a rejected push before updating the remote. The release hook runs checks, review and the Podman build concurrently and requires all three to pass before publishing. The [deployment guide](docs/deployment.md#one-command-deployment) explains the build, backup, systemd switch and checks. Use `./deploy --rollback --smoke` to return to the previous compatible release.
 
 Open [the local health page](http://localhost:4000/health) to see website status, database connectivity and the running application's version. The production page uses the same path. Both healthy and degraded pages show the version and a fresh UTC timestamp.
 

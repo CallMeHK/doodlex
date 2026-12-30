@@ -101,6 +101,12 @@ class ReleaseSnapshotTest(unittest.TestCase):
         self.messages = self.enterContext(patch("builtins.print"))
         (self.root / "_build").mkdir()
 
+    def test_p0_rejects_different_revision_before_export(self):
+        with patch.dict(os.environ, DOODLEX_CHECK_REVISION="b" * 40):
+            with self.assertRaisesRegex(SystemExit, "HEAD differs"):
+                release.check(self.root, False)
+        self.run_command.assert_not_called()
+
     def test_p1_warm_and_cold_checks_use_production_asset_installer(self):
         for cold in (False, True):
             with self.subTest(cold=cold), tempfile.TemporaryDirectory(dir=self.cache) as tmp:
