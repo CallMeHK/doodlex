@@ -7,6 +7,12 @@ defmodule Doodlex.AccountsTest do
   alias Doodlex.Accounts.{User, UserToken}
 
   describe "get_user_by_email/1" do
+    @tag priority: :p1
+    test "SQLite preserves case-insensitive email lookup on a migrated database" do
+      %{id: id} = user_fixture(email: "MixedCase@example.com")
+      assert %User{id: ^id} = Accounts.get_user_by_email("mixedcase@example.com")
+    end
+
     @tag priority: :p2
     test "does not return the user if the email does not exist" do
       refute Accounts.get_user_by_email("unknown@example.com")
