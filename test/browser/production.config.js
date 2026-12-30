@@ -16,7 +16,8 @@ module.exports = defineConfig({
   testMatch: '**/public.spec.js',
   grep: /(?=.*@prod\b)(?=.*@p[01]\b)/,
   forbidOnly: true,
-  workers: 1,
+  fullyParallel: true,
+  workers: 2,
   reporter: 'list',
   use: {
     baseURL: url.origin,

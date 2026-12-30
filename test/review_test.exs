@@ -1,15 +1,21 @@
-defmodule Doodlex.ReviewTest do
-  use ExUnit.Case, async: true
+defmodule Doodlex.ReviewCase do
+  use ExUnit.CaseTemplate
 
-  @moduletag :tmp_dir
-  @skill ".agents/skills/doodlex-review"
+  using do
+    quote do
+      import Doodlex.ReviewCase
+      @moduletag :tmp_dir
+    end
+  end
+
+  def skill, do: ".agents/skills/doodlex-review"
 
   # Exercise real Git hooks and a local bare remote. Keep the tests offline.
   setup %{tmp_dir: dir} do
     File.cp!("review", Path.join(dir, "review"))
     File.cp!("commit", Path.join(dir, "commit"))
-    File.mkdir_p!(Path.join(dir, @skill))
-    File.cp_r!(@skill, Path.join(dir, @skill))
+    File.mkdir_p!(Path.join(dir, skill()))
+    File.cp_r!(skill(), Path.join(dir, skill()))
 
     File.write!(Path.join(dir, "codex"), ~S"""
     #!/usr/bin/env python3
@@ -53,6 +59,37 @@ defmodule Doodlex.ReviewTest do
     :ok
   end
 
+  def install(dir), do: run(dir, Path.join(dir, "review"), ["--install"])
+  def push(dir, ref), do: run(dir, "git", ["push", "origin", ref])
+  def remote_tip(dir), do: git!(dir, ~w(--git-dir=remote.git rev-parse master))
+
+  def commit(dir, value, impact \\ "patch") do
+    File.write!(Path.join(dir, "status"), value <> "\n")
+    git!(dir, ~w(add status))
+    assert {_, 0} = run(dir, Path.join(dir, "commit"), [impact, value])
+  end
+
+  def git!(dir, args) do
+    {output, 0} = run(dir, "git", args)
+    String.trim(output)
+  end
+
+  def run(dir, command, args) do
+    System.cmd(command, args,
+      cd: dir,
+      env: [
+        {"PATH", dir <> ":" <> System.fetch_env!("PATH")},
+        {"GIT_CONFIG_GLOBAL", "/dev/null"},
+        {"GIT_CONFIG_NOSYSTEM", "1"}
+      ],
+      stderr_to_stdout: true
+    )
+  end
+end
+
+defmodule Doodlex.ReviewTest do
+  use Doodlex.ReviewCase, async: true
+
   @tag priority: :p0
   test "rejects the exact outgoing commit and accepts the corrected range", %{tmp_dir: dir} do
     base = remote_tip(dir)
@@ -79,6 +116,10 @@ defmodule Doodlex.ReviewTest do
     assert message =~ "[P2] status:1"
     assert message =~ "APPROVED"
   end
+end
+
+defmodule Doodlex.ReviewRemoteTest do
+  use Doodlex.ReviewCase, async: true
 
   @tag priority: :p1
   test "a second remote cannot borrow origin's reviewed master tip", %{tmp_dir: dir} do
@@ -114,6 +155,10 @@ defmodule Doodlex.ReviewTest do
     assert message =~ "Independent Doodlex review"
     assert message =~ "Reviewed initial"
   end
+end
+
+defmodule Doodlex.ReleaseImpactTest do
+  use Doodlex.ReviewCase, async: true
 
   @tag priority: :p1
   test "one release per push uses the largest pending impact", %{tmp_dir: dir} do
@@ -146,6 +191,10 @@ defmodule Doodlex.ReviewTest do
     assert {_, 0} = push(dir, "master")
     assert git!(dir, ~w(show origin/master:VERSION)) == "0.1.1"
   end
+end
+
+defmodule Doodlex.ReleaseCommitTest do
+  use Doodlex.ReviewCase, async: true
 
   @tag priority: :p2
   test "a partial push retains the pending feature's impact", %{tmp_dir: dir} do
@@ -189,6 +238,10 @@ defmodule Doodlex.ReviewTest do
       assert message =~ "Release check failed"
     end
   end
+end
+
+defmodule Doodlex.ReleaseHistoryTest do
+  use Doodlex.ReviewCase, async: true
 
   @tag priority: :p1
   test "a versioned branch cannot go backwards by omitting new commits", %{tmp_dir: dir} do
@@ -234,6 +287,10 @@ defmodule Doodlex.ReviewTest do
     assert {message, 1} = push(dir, "master")
     assert message =~ "Push needs at least 0.1.1"
   end
+end
+
+defmodule Doodlex.ReviewFailureTest do
+  use Doodlex.ReviewCase, async: true
 
   @tag priority: :p0
   test "one blocker stops a multi-branch push", %{tmp_dir: dir} do
@@ -257,6 +314,10 @@ defmodule Doodlex.ReviewTest do
       assert remote_tip(dir) == base
     end
   end
+end
+
+defmodule Doodlex.ReviewPrivacyTest do
+  use Doodlex.ReviewCase, async: true
 
   @tag priority: :p0
   test "a tracked database stops the push before invoking the reviewer", %{tmp_dir: dir} do
@@ -302,11 +363,15 @@ defmodule Doodlex.ReviewTest do
     assert {message, 1} = push(dir, "master")
     assert message =~ "Private files"
   end
+end
+
+defmodule Doodlex.ReviewInstallTest do
+  use Doodlex.ReviewCase, async: true
 
   @tag priority: :p1
   test "the installed reviewer works when the branch lacks the review files", %{tmp_dir: dir} do
     File.rename!(Path.join(dir, "review"), Path.join(dir, "old-review"))
-    File.rename!(Path.join(dir, @skill), Path.join(dir, "old-skill"))
+    File.rename!(Path.join(dir, skill()), Path.join(dir, "old-skill"))
     commit(dir, "P1")
     assert {message, 1} = push(dir, "master")
     assert message =~ "REJECTED"
@@ -329,32 +394,5 @@ defmodule Doodlex.ReviewTest do
     assert {message, 1} = install(dir)
     assert message =~ "preserved"
     assert File.read!(path) == "custom"
-  end
-
-  defp install(dir), do: run(dir, Path.join(dir, "review"), ["--install"])
-  defp push(dir, ref), do: run(dir, "git", ["push", "origin", ref])
-  defp remote_tip(dir), do: git!(dir, ~w(--git-dir=remote.git rev-parse master))
-
-  defp commit(dir, value, impact \\ "patch") do
-    File.write!(Path.join(dir, "status"), value <> "\n")
-    git!(dir, ~w(add status))
-    assert {_, 0} = run(dir, Path.join(dir, "commit"), [impact, value])
-  end
-
-  defp git!(dir, args) do
-    {output, 0} = run(dir, "git", args)
-    String.trim(output)
-  end
-
-  defp run(dir, command, args) do
-    System.cmd(command, args,
-      cd: dir,
-      env: [
-        {"PATH", dir <> ":" <> System.fetch_env!("PATH")},
-        {"GIT_CONFIG_GLOBAL", "/dev/null"},
-        {"GIT_CONFIG_NOSYSTEM", "1"}
-      ],
-      stderr_to_stdout: true
-    )
   end
 end

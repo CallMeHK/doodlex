@@ -9,7 +9,8 @@ if [ "${1:-}" = --smoke ]; then smoke=true; shift; fi
 
 remote() {
   ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ClearAllForwardings=yes \
-    -o ConnectTimeout=10 doodlex "$@"
+    -o ConnectTimeout=10 -S "$work/control" -o ControlMaster=auto \
+    -o ControlPersist=180 doodlex "$@"
 }
 fail() { echo "$*" >&2; exit 1; }
 site=${DOODLEX_URL:-}
@@ -19,8 +20,11 @@ if "$smoke"; then DOODLEX_URL="$site" ./check prod --list >/dev/null; fi
 work=$(mktemp -d)
 upload=
 cleanup() {
-  rm -rf "$work"
   if [ -n "$upload" ]; then remote "rm -f -- $upload" || echo "Check $upload" >&2; fi
+  if [ -S "$work/control" ]; then
+    ssh -S "$work/control" -O exit doodlex 2>/dev/null || echo "SSH master already closed" >&2
+  fi
+  rm -rf "$work"
 }
 trap cleanup EXIT
 old=$(remote 'basename "$(readlink -e /opt/doodlex/current)"')
