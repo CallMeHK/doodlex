@@ -48,17 +48,19 @@ Use `./deploy` on this droplet. The standard `mix assets.deploy` alias digests t
 
 ## One-command deployment
 
-Install the [independent review hook](../README.md#independent-review-before-push) on each workstation clone with `./review --install`. Run from the project root with the release committed on `master`.
+Install the local commit and [review hooks](../README.md#independent-review-before-push) with `./review --install`, including on clones with the old hook. Use [versioned commits](../README.md#versioned-commits) on `master`. The last unversioned Doodlex commit is `a20c78e` with a baseline of 0.1.0. No history rewrite is needed.
 
 ```sh
 mise exec -- ./check && git push origin master && ./deploy --smoke
 ```
 
-Git calls the hook before it updates a branch. Each distinct outgoing range gets its own ephemeral, read-only Codex reviewer. Existing branches use the previous remote tip. A new branch uses its common ancestor with `origin/master`, falling back to the full tree if necessary. Tags and branch deletions have no branch code to review. A P0/P1 blocker or an incomplete review stops the entire push. Fix the issue, rerun tests and commit the correction before trying again. P2–P4 suggestions can wait.
+Git calls the hook before it updates a branch. Existing branches use the previous remote tip. A new topic branch uses its common ancestor with the destination remote's tracked `master`. A separate push URL, unknown destination, new master or missing common ancestor triggers a full review. Each distinct range gets a fresh read-only Codex reviewer after local privacy and release checks. Tags and branch deletions are skipped.
+
+Every new commit must carry one `Impact` and one numeric `SemVer` trailer matching its own `VERSION` file. The tip must advance by at least the largest impact since the destination tip. This permits a secondary remote to catch up on multiple releases. Invalid metadata, P0/P1 findings and incomplete review stop the entire push. Fix invalid metadata on the unpublished commit itself. For code defects, correct the issue, retest and commit the correction before pushing again. P2–P4 suggestions can wait.
 
 Keep the commands chained so a failed review or push stops deployment. The hook is local to this clone. GitHub web edits, other clones without the hook and clients that skip hooks fall outside it. Running `./deploy` separately checks the pushed revision and starts deployment without performing a retrospective review.
 
-If a clone already has a pre-push hook, the installer stops without replacing it. When integrating manually, save Git's reference updates from standard input once and feed the same bytes to both the existing hook and `./review --pre-push`. Propagate either failure. Simply running the two commands in sequence can leave the second hook with no updates to inspect. The reviewer reads a Git diff and a `git archive` snapshot. Revisit snapshot generation if adding `export-ignore` or `export-subst` attributes, since those can omit or rewrite context files.
+The installer preserves unrelated hooks. For manual integration, pass the message path to `./commit --check-message "$1"` from commit-msg. For pre-push, save Git's reference updates once, then feed the same bytes to your other hook and `./review --pre-push "$1" "$2"`. These arguments identify the remote and destination URL. Propagate either failure. The reviewer reads a Git diff and a `git archive` snapshot. Revisit snapshot generation if adding `export-ignore` or `export-subst` attributes, since those can omit or rewrite context files.
 
 [The script](../deploy) requires the existing SSH alias `doodlex`, agent access, a known host key and the original PM2/asdf installation. Set `DOODLEX_URL` to the public HTTPS origin or put that origin on one line in the ignored file `.local-ops/site-url`. Without a URL the default command checks only the droplet's loopback listener. The original workstation has a site URL configured.
 
@@ -71,7 +73,7 @@ To preview the tests offline, run `./check prod --list`. Only [anonymous P0/P1 c
 1. The script deploys local HEAD only if it matches the droplet's fresh fetch of GitHub `master`. It locks the deployment, checks for a clean server checkout, a fast-forward and unchanged runtime pins, and verifies the active process and SQLite file. Uncommitted workstation changes are excluded.
 2. Before updating files it makes a private, timestamped SQLite backup and copies the old asset manifest under `~/backups/doodlex/` on the droplet. It restores the database into memory and checks integrity and migration metadata. These on-host copies accumulate until deliberately archived or removed. Keep independent off-host backups.
 3. It fast-forwards the existing checkout, fetches production dependencies when Mix inputs change, compiles, installs missing asset tools and builds the scoped asset digest described above. It checks the bundles and tracked changes. Equivalent gzip output for already tracked assets keeps its original bytes. If the build fails, the checkout may have advanced while the old VM is still running. Inspect both before retrying.
-4. It restarts the existing PM2 entry with the retained environment. Startup applies pending migrations. It waits for the old VM to exit and for the rendered `/health` page to show **All systems operational**. If configured, it repeats that check over public HTTPS. The page checks a database read and website availability. It does not test authentication, mail or WebSockets.
+4. It refreshes the OTP application version and restarts the existing PM2 entry with the retained environment. Startup applies pending migrations. It waits for the old VM to exit and the rendered `/health` page to show **All systems operational** and the committed version. Public HTTPS and the optional browser smoke check verify that same version. A standalone `./check prod` checks the version format without assuming the local branch is deployed.
 5. Verify the SHA and check the affected public pages and assets. For tracker changes check a connected LiveView. Record the deployment time, backup location and outcomes privately. A failed check exits nonzero and does not automatically roll back data or code.
 
 ## Recovery

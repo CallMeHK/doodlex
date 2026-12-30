@@ -7,6 +7,7 @@ defmodule Doodlex.ReviewTest do
   # Exercise real Git hooks and a local bare remote. Keep the tests offline.
   setup %{tmp_dir: dir} do
     File.cp!("review", Path.join(dir, "review"))
+    File.cp!("commit", Path.join(dir, "commit"))
     File.mkdir_p!(Path.join(dir, @skill))
     File.cp_r!(@skill, Path.join(dir, @skill))
 
@@ -43,7 +44,10 @@ defmodule Doodlex.ReviewTest do
     git!(dir, ~w(config user.email test@example.test))
     git!(dir, ~w(config user.name Tester))
     git!(dir, ~w(remote add origin ./remote.git))
-    commit(dir, "initial")
+    File.write!(Path.join(dir, "VERSION"), "0.1.0\n")
+    File.write!(Path.join(dir, "status"), "initial\n")
+    git!(dir, ~w(add VERSION status))
+    git!(dir, ["commit", "-qm", "Initial\n\nImpact: patch\nSemVer: 0.1.0"])
     git!(dir, ~w(push -qu origin master))
     assert {_, 0} = install(dir)
     :ok
@@ -74,6 +78,161 @@ defmodule Doodlex.ReviewTest do
     assert {message, 0} = push(dir, "HEAD:refs/heads/topic")
     assert message =~ "[P2] status:1"
     assert message =~ "APPROVED"
+  end
+
+  @tag priority: :p1
+  test "a second remote cannot borrow origin's reviewed master tip", %{tmp_dir: dir} do
+    git!(dir, ~w(init -q --bare -b master --template= other.git))
+    git!(dir, ~w(remote add other ./other.git))
+    commit(dir, "P2")
+    assert {_, 0} = push(dir, "master")
+
+    # This tip is already on origin. The empty destination still needs a review.
+    assert {message, 0} = run(dir, "git", ~w(push other HEAD:refs/heads/topic))
+    assert message =~ "Independent Doodlex review"
+    assert message =~ "Reviewed P2"
+  end
+
+  @tag priority: :p1
+  test "a new topic uses its own remote's master as the fork point", %{tmp_dir: dir} do
+    git!(dir, ~w(init -q --bare -b master --template= other.git))
+    git!(dir, ~w(remote add other ./other.git))
+    git!(dir, ~w(push other master))
+    other = git!(dir, ~w(rev-parse --short=10 other/master))
+    commit(dir, "first")
+    assert {_, 0} = push(dir, "master")
+    commit(dir, "second")
+    assert {message, 0} = run(dir, "git", ~w(push other HEAD:refs/heads/topic))
+    assert message =~ "Independent Doodlex review #{other}.."
+  end
+
+  @tag priority: :p1
+  test "a separate push URL cannot reuse the fetch repository's baseline", %{tmp_dir: dir} do
+    git!(dir, ~w(init -q --bare -b master --template= publish.git))
+    git!(dir, ~w(remote set-url --push origin ./publish.git))
+    assert {message, 0} = push(dir, "HEAD:refs/heads/published")
+    assert message =~ "Independent Doodlex review"
+    assert message =~ "Reviewed initial"
+  end
+
+  @tag priority: :p1
+  test "one release per push uses the largest pending impact", %{tmp_dir: dir} do
+    for {value, impact, version} <- [
+          {"fix", "patch", "0.1.1"},
+          {"feature", "minor", "0.2.0"},
+          {"followup", "patch", "0.2.0"}
+        ] do
+      commit(dir, value, impact)
+      assert git!(dir, ~w(show HEAD:VERSION)) == version
+      assert git!(dir, ~w(log -1 --format=%B)) =~ "Impact: #{impact}\nSemVer: #{version}"
+    end
+
+    assert {_, 0} = push(dir, "master")
+    assert git!(dir, ~w(show origin/master:VERSION)) == "0.2.0"
+    commit(dir, "next")
+    assert {_, 0} = push(dir, "master")
+    assert git!(dir, ~w(show origin/master:VERSION)) == "0.2.1"
+    commit(dir, "breaking", "major")
+    assert {_, 0} = push(dir, "master")
+    assert git!(dir, ~w(show origin/master:VERSION)) == "1.0.0"
+  end
+
+  @tag priority: :p1
+  test "rejection and correction leave the pending patch version unchanged", %{tmp_dir: dir} do
+    commit(dir, "P1")
+    assert {_, 1} = push(dir, "master")
+    assert git!(dir, ~w(show origin/master:VERSION)) == "0.1.0"
+    commit(dir, "corrected")
+    assert {_, 0} = push(dir, "master")
+    assert git!(dir, ~w(show origin/master:VERSION)) == "0.1.1"
+  end
+
+  @tag priority: :p2
+  test "a partial push retains the pending feature's impact", %{tmp_dir: dir} do
+    commit(dir, "first", "minor")
+    commit(dir, "second", "minor")
+    assert {_, 0} = push(dir, "HEAD~1:refs/heads/master")
+    assert git!(dir, ~w(show origin/master:VERSION)) == "0.2.0"
+    assert {_, 1} = push(dir, "master")
+    commit(dir, "correction", "patch")
+    assert git!(dir, ~w(show HEAD:VERSION)) == "0.3.0"
+    assert {_, 0} = push(dir, "master")
+  end
+
+  @tag priority: :p1
+  test "a restored working file cannot hide a staged version edit", %{tmp_dir: dir} do
+    version = Path.join(dir, "VERSION")
+    File.write!(version, "1.0.0\n")
+    git!(dir, ~w(add VERSION))
+    File.write!(version, "0.1.0\n")
+    assert {message, 1} = run(dir, Path.join(dir, "commit"), ["patch", "fix"])
+    assert message =~ "conflicting staged edit"
+    assert git!(dir, ~w(show :VERSION)) == "1.0.0"
+    assert File.read!(version) == "0.1.0\n"
+  end
+
+  @tag priority: :p1
+  test "commit-msg rejects missing, ambiguous or incorrect trailers", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "VERSION"), "0.1.1\n")
+    git!(dir, ~w(add VERSION))
+
+    for trailers <- [
+          "Impact: patch",
+          "SemVer: 0.1.1",
+          "Impact: patch\nImpact: minor\nSemVer: 0.1.1",
+          "Impact: unknown\nSemVer: 0.1.1",
+          "Impact: patch\nSemVer: 0.1.01",
+          "Impact: patch\nSemVer: 0.1.2",
+          "Impact: major\nSemVer: 0.1.1"
+        ] do
+      assert {message, 1} = run(dir, "git", ["commit", "-qm", "Summary\n\n#{trailers}"])
+      assert message =~ "Release check failed"
+    end
+  end
+
+  @tag priority: :p1
+  test "a versioned branch cannot go backwards by omitting new commits", %{tmp_dir: dir} do
+    previous = remote_tip(dir)
+    commit(dir, "published")
+    assert {_, 0} = push(dir, "master")
+    published = remote_tip(dir)
+    File.write!(Path.join(dir, "rewind"), "HEAD #{previous} refs/heads/master #{published}\n")
+    assert {message, 1} = run(dir, "sh", ["-c", ".git/hooks/pre-push origin < rewind"])
+    assert message =~ "must advance the release"
+  end
+
+  @tag priority: :p2
+  test "the committed version must match exactly, including whitespace", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "VERSION"), "0.1.1 \n")
+    git!(dir, ~w(add VERSION))
+    text = "Fix\n\nImpact: patch\nSemVer: 0.1.1"
+    assert {message, 1} = run(dir, "git", ["commit", "-qm", text])
+    assert message =~ "Expected a release SemVer"
+  end
+
+  @tag priority: :p1
+  test "a valid tip cannot hide an untagged commit made without hooks", %{tmp_dir: dir} do
+    # Simulate receiving a commit from a clone without the hook.
+    git!(dir, ~w(-c core.hooksPath=/dev/null commit --allow-empty -qm untagged))
+    commit(dir, "valid")
+    assert {message, 1} = push(dir, "master")
+    assert message =~ "Invalid release metadata"
+    refute message =~ "Independent Doodlex review"
+  end
+
+  @tag priority: :p1
+  test "the remote tip must advance even if the commit hook was missing", %{tmp_dir: dir} do
+    git!(dir, [
+      "-c",
+      "core.hooksPath=/dev/null",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      "Stale\n\nImpact: patch\nSemVer: 0.1.0"
+    ])
+
+    assert {message, 1} = push(dir, "master")
+    assert message =~ "Push needs at least 0.1.1"
   end
 
   @tag priority: :p0
@@ -163,14 +322,23 @@ defmodule Doodlex.ReviewTest do
     assert File.read!(path) == "other hook"
   end
 
+  @tag priority: :p2
+  test "an existing commit-msg hook prevents a partial installation", %{tmp_dir: dir} do
+    path = Path.join(dir, ".git/hooks/commit-msg")
+    File.write!(path, "custom")
+    assert {message, 1} = install(dir)
+    assert message =~ "preserved"
+    assert File.read!(path) == "custom"
+  end
+
   defp install(dir), do: run(dir, Path.join(dir, "review"), ["--install"])
   defp push(dir, ref), do: run(dir, "git", ["push", "origin", ref])
   defp remote_tip(dir), do: git!(dir, ~w(--git-dir=remote.git rev-parse master))
 
-  defp commit(dir, value) do
+  defp commit(dir, value, impact \\ "patch") do
     File.write!(Path.join(dir, "status"), value <> "\n")
     git!(dir, ~w(add status))
-    git!(dir, ["commit", "-qm", value])
+    assert {_, 0} = run(dir, Path.join(dir, "commit"), [impact, value])
   end
 
   defp git!(dir, args) do

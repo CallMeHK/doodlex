@@ -9,6 +9,7 @@ defmodule DoodlexWeb.HealthControllerTest do
     assert get_resp_header(conn, "cache-control") == ["no-store"]
     assert body =~ "All systems operational"
     assert body =~ "Connected"
+    assert_version(body)
     assert body =~ "Check again"
     assert body =~ "UTC"
   end
@@ -23,6 +24,14 @@ defmodule DoodlexWeb.HealthControllerTest do
 
     assert body =~ "Service disruption"
     assert body =~ "Unavailable"
+    assert_version(body)
     refute body =~ "offline_repo"
+  end
+
+  defp assert_version(body) do
+    expected = File.read!("VERSION") |> String.trim()
+    assert {:ok, %Version{pre: [], build: nil}} = Version.parse(expected)
+    assert to_string(Application.spec(:doodlex, :vsn)) == expected
+    assert body =~ ~s(<dd id="app-version">#{expected}</dd>)
   end
 end

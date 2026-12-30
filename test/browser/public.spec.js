@@ -1,5 +1,7 @@
 // Runs locally and against the live site. Never submit forms or visit campaign links here.
 const { test, expect, connected } = require('./support');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const pages = new Set([
   '/', '/health', '/resume', '/party-tracker', '/party-tracker/session/all',
@@ -25,13 +27,20 @@ test.beforeEach(async ({ context, baseURL }) => {
   });
 });
 
-test('uncached health page reports a working database', { tag: ['@p0', '@prod'] }, async ({ page }) => {
+test('uncached health page reports the release and a working database', { tag: ['@p0', '@prod'] }, async ({ page }, info) => {
   const response = await page.goto('/health');
   expect(response.status()).toBe(200);
   expect(response.headers()['content-type']).toContain('text/html');
   expect(response.headers()['cache-control']).toContain('no-store');
   await expect(page.getByRole('heading', { name: 'All systems operational' })).toBeVisible();
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  const version = page.locator('#app-version');
+  await expect(version).toBeVisible();
+  await expect(version).toHaveText(/^\d+\.\d+\.\d+$/);
+  const expected = info.project.name === 'production'
+    ? process.env.DOODLEX_EXPECTED_VERSION
+    : fs.readFileSync(path.resolve(__dirname, '../../VERSION'), 'utf8').trim();
+  if (expected) await expect(version).toHaveText(expected);
   await page.getByRole('link', { name: 'Check again' }).click();
   await expect(page.locator('time')).toContainText('UTC');
 });

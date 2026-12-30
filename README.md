@@ -44,7 +44,7 @@ The [deployment guide](docs/deployment.md) covers the verified launch chain, mig
 
 ### Deploy from this workstation
 
-Run `./review --install` once per clone. With the intended release committed on `master`, run the [local checks](#verification), push through independent review, then deploy with the [production browser checks](#production-browser-checks).
+Run `./review --install` once per clone and again when upgrading from the old review-only hook. With the intended release [committed](#versioned-commits) on `master`, run the [local checks](#verification), push through independent review, then deploy with the [production browser checks](#production-browser-checks).
 
 ```sh
 mise exec -- ./check && git push origin master && ./deploy --smoke
@@ -52,13 +52,34 @@ mise exec -- ./check && git push origin master && ./deploy --smoke
 
 Git stops a rejected push before updating the remote. The command chain stops there too. The [deployment guide](docs/deployment.md#one-command-deployment) explains the backup, build, PM2 restart and checks.
 
-Open [the local health page](http://localhost:4000/health) to see website and database status. The production page uses the same path. It renders HTML with a fresh UTC timestamp and a **Check again** link.
+Open [the local health page](http://localhost:4000/health) to see website status, database connectivity and the running application's version. The production page uses the same path. Both healthy and degraded pages show the version and a fresh UTC timestamp.
+
+### Versioned commits
+
+Stage your intended files and run [`./commit`](commit) from the project root. Choose the impact explicitly. The helper stages [`VERSION`](VERSION) and adds two Git message trailers to the commit.
+
+```sh
+git add path/to/changed-file
+./commit minor "Show the release on the health page"
+```
+
+| Impact | Use for | Example from 0.1.0 |
+| --- | --- | --- |
+| `patch` | Fixes, tests, docs and maintenance | 0.1.1 |
+| `minor` | Backward-compatible features | 0.2.0 |
+| `major` | Breaking changes | 1.0.0 |
+
+For that example the trailers are `Impact: minor` and `SemVer: 0.2.0`. These travel with each commit. There are no separate release tag refs. Native `git commit` also works if both trailers and the staged version are correct.
+
+On a tracked branch the helper starts from the published version. All pending commits share one release bump, upgraded if a later commit has a larger impact. A patch followed by a feature and another patch goes from 0.1.0 to 0.2.0. The next patch after that push becomes 0.2.1. A rejected push leaves the remote version unchanged. Use `git push -u origin BRANCH` for a new branch to establish tracking.
+
+The commit hook checks the proposed version. The push hook verifies every new commit and the destination version before requesting review. A failed check leaves history intact. No-op pushes, tags and deletions do not publish releases.
 
 ### Independent review before push
 
 The [review script](review) needs Git, Python 3.12+ and a signed-in Codex CLI on the workstation. Check `codex login status` before your first push. The installer preserves existing hooks and custom hook paths. The hook runs locally on branch pushes, uses Codex inference and needs no GitHub Actions or software on the droplet.
 
-The installer copies the reviewer and rubric into the clone's Git directory so switching branches cannot replace them. After reviewing a change to the review tool or skill, run `./review --install` again to adopt it. The hook checks for private filenames such as `.secret`, `.local-ops/` and SQLite files throughout outgoing history. If a private file was committed, remove it from the unpublished history before retrying. This check cannot detect secrets embedded in arbitrary code.
+The installer copies the commit checker, reviewer and rubric into the clone's Git directory so switching branches cannot replace them. After reviewing changes to those tools, run `./review --install` again to adopt them. The hook checks for private filenames such as `.secret`, `.local-ops/` and SQLite files throughout outgoing history. If a private file was committed, remove it from the unpublished history before retrying. This check cannot detect secrets embedded in arbitrary code.
 
 Git supplies each outgoing branch tip and its previous remote commit. A fresh, read-only Codex session uses the [Doodlex review skill](.agents/skills/doodlex-review/SKILL.md) to inspect their combined diff and the committed source. Local edits and ignored files stay out. `./review` previews `origin/master` to `HEAD` without pushing. Use `./review BASE TIP` for another committed range. A preview never exempts a push from review.
 

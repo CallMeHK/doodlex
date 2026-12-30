@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Commit staged changes with an impact and the pending release's SemVer."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+# Keep the existing published history intact. This is the last unversioned Doodlex SHA.
+LEGACY = "a20c78e7b1a77e76e6df2165ebfbf10a26cee5e9"
+INITIAL = (0, 1, 0)
+IMPACTS = ("major", "minor", "patch")
+
+
+def git(*args, data=None):
+    return subprocess.check_output(["git", *args], input=data, text=True).strip()
+
+
+def resolve(ref):
+    result = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}"],
+        text=True, capture_output=True,
+    )
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def parse(value):
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", value):
+        raise ValueError(f"Expected a release SemVer such as 0.2.0, got {value!r}.")
+    return tuple(map(int, value.split(".")))
+
+
+def display(version):
+    return ".".join(map(str, version))
+
+
+def bump(version, impact):
+    index = IMPACTS.index(impact)
+    return version[:index] + (version[index] + 1,) + (0,) * (2 - index)
+
+
+def read_version(ref):
+    # Shell deployment reads the committed file verbatim except for the final newline.
+    raw = subprocess.check_output(["git", "show", ref + ":VERSION"]).decode("ascii")
+    return parse(raw.removesuffix("\n"))
+
+
+def version_at(ref):
+    if not ref or not git("ls-tree", "--name-only", ref, "--", "VERSION"):
+        return INITIAL
+    return read_version(ref)
+
+
+def pending(impact):
+    head = resolve("HEAD")
+    if not head:
+        return bump(INITIAL, impact)
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    upstream = (
+        resolve("@{upstream}") or resolve("refs/remotes/origin/" + branch)
+        or resolve("refs/remotes/origin/master")
+    )
+    base = git("merge-base", head, upstream) if upstream else head
+    # A partial push can change the published base under pending commits.
+    pending_impacts = git(
+        "log", "--format=%(trailers:key=Impact,valueonly)", f"{base}..{head}"
+    ).splitlines()
+    largest = min([impact] + [i for i in pending_impacts if i in IMPACTS], key=IMPACTS.index)
+    return max(version_at(head), bump(version_at(base), largest))
+
+
+def metadata(message, version):
+    fields = {"impact": [], "semver": []}
+    for line in git("interpret-trailers", "--parse", data=message).splitlines():
+        key, _, value = line.partition(":")
+        if key.lower() in fields:
+            fields[key.lower()].append(value.strip())
+    if any(len(values) != 1 for values in fields.values()):
+        raise ValueError("Require one Impact and one SemVer trailer. Use ./commit minor 'Summary'.")
+    impact = fields["impact"][0]
+    if impact not in IMPACTS:
+        raise ValueError("Impact must be patch, minor or major.")
+    if parse(fields["semver"][0]) != version:
+        raise ValueError("SemVer does not match the committed VERSION file.")
+    return impact
+
+
+def check_message(filename):
+    message = git("stripspace", "--strip-comments", data=Path(filename).read_text())
+    if not git("ls-files", "--cached", "--", "VERSION"):
+        raise ValueError("VERSION is missing from the index. Use ./commit minor 'Summary'.")
+    version = read_version("")
+    impact = metadata(message, version)
+    expected = pending(impact)
+    if version != expected:
+        raise ValueError(f"Expected VERSION {display(expected)} for impact {impact}.")
+
+
+def check_push(base, tip):
+    # Recheck every outgoing commit, including merges and commits made without hooks.
+    if base == tip:
+        return
+    args = ["rev-list", "--reverse", f"{base}..{tip}"]
+    if resolve(LEGACY):
+        args.extend(["--not", LEGACY])
+    impacts = []
+    for sha in git(*args).splitlines():
+        try:
+            version = read_version(sha)
+            impacts.append(metadata(git("show", "-s", "--format=%B", sha), version))
+        except (ValueError, subprocess.CalledProcessError) as error:
+            raise ValueError(f"Invalid release metadata on {sha[:10]}. {error}") from error
+    if not impacts:
+        if git("cat-file", "-t", base) == "commit":
+            raise ValueError("A branch update must advance the release. Commit a revert instead.")
+        return
+    version = version_at(tip)
+    if git("cat-file", "-t", base) == "commit":
+        # A destination can lag by several releases. Never republish an old version.
+        minimum = max(bump(version_at(base), impact) for impact in impacts)
+        if version < minimum:
+            raise ValueError(f"Push needs at least {display(minimum)}. Update the release before retrying.")
+    print(f"Verified {len(impacts)} commit(s) for release {display(version)}.", flush=True)
+
+
+def create(impact, summary):
+    if not summary.strip():
+        raise ValueError("Provide a commit summary.")
+    version = display(pending(impact))
+    path = Path("VERSION")
+    if path.is_symlink():
+        raise ValueError("VERSION must be a regular file.")
+    tracked = git("ls-files", "--cached", "--", "VERSION")
+    if subprocess.run(["git", "diff", "--cached", "--quiet", "--", "VERSION"]).returncode:
+        if not tracked or display(read_version("")) != version:
+            raise ValueError("VERSION has a conflicting staged edit. Inspect git diff --cached.")
+    if subprocess.run(["git", "diff", "--quiet", "--", "VERSION"]).returncode or (
+        not tracked and path.exists() and path.read_text() != version + "\n"
+    ):
+        raise ValueError("VERSION has local changes. Inspect the file before committing.")
+    if not path.exists() or path.read_text() != version + "\n":
+        path.write_text(version + "\n")
+    subprocess.run(["git", "add", "--", "VERSION"], check=True)
+    subprocess.run([
+        "git", "commit", "-m", summary, "--trailer", f"Impact: {impact}",
+        "--trailer", f"SemVer: {version}",
+    ], check=True)
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1:2] == ["--check-message"]:
+            check_message(sys.argv[2])
+        elif sys.argv[1:2] == ["--check-push"]:
+            check_push(*sys.argv[2:])
+        else:
+            parser = argparse.ArgumentParser(description=__doc__)
+            parser.add_argument("impact", choices=IMPACTS)
+            parser.add_argument("summary")
+            args = parser.parse_args()
+            create(args.impact, args.summary)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Release check failed. {error}")

@@ -8,7 +8,7 @@
 
 | Surface | Routes and code | Access and presentation |
 | --- | --- | --- |
-| `/health` | [HealthController](../lib/doodlex_web/controllers/health_controller.ex) → [standalone HTML](../lib/doodlex_web/controllers/health_html/index.html.heex) | Public, no session lookup or external assets. Reads a constant from the sessions table. Returns uncached HTML with HTTP 200 on success or 503 if unavailable. |
+| `/health` | [HealthController](../lib/doodlex_web/controllers/health_controller.ex) → [standalone HTML](../lib/doodlex_web/controllers/health_html/index.html.heex) | Public, no session lookup or external assets. Reads a constant from the sessions table. Both the uncached 200 and 503 pages display the running OTP application's version, built by Mix from [VERSION](../VERSION). |
 | Personal site | `/` → HomeController.home → `controllers/home_html/index.html.heex`. `/resume` → ResumeController.index → ResumeHTML.index | Public. Controllers select `base` with Pico v1 and inline dark styles. |
 | Tracker | `/party-tracker` → PartyTrackerLive in [party_tracker_home_live.ex](../lib/doodlex_web/live/party_tracker_home_live.ex). Subroutes below. | Pico v2 from CDN, `base_light`, utilities.css and app.js. |
 | Sign-in and recovery | GET/POST `/users/log_in`, `/users/reset_password` and `/users/reset_password/:token` | Signed-in visitors redirect away. Account pages use Phoenix root with app.css and app.js. |

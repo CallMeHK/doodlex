@@ -14,10 +14,16 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 SKILL_PATH = Path(".agents/skills/doodlex-review")
 SKILL = ROOT / SKILL_PATH
-HOOK = """#!/bin/sh
+LEGACY_HOOK = """#!/bin/sh
 # Doodlex independent review
 common=$(git rev-parse --git-common-dir) || exit 1
 exec "$common/doodlex-review/review" --pre-push
+"""
+HOOK = LEGACY_HOOK.replace("--pre-push", '--pre-push "$1" "$2"')
+COMMIT_HOOK = """#!/bin/sh
+# Doodlex commit metadata
+common=$(git rev-parse --git-common-dir) || exit 1
+exec "$common/doodlex-review/commit" --check-message "$1"
 """
 
 
@@ -29,30 +35,32 @@ def install():
     if subprocess.run(
         ["git", "config", "--get", "core.hooksPath"], stdout=subprocess.DEVNULL
     ).returncode == 0:
-        raise ValueError("Custom core.hooksPath in use. Chain ./review --pre-push in that hook.")
+        raise ValueError("Custom core.hooksPath in use. See docs/deployment.md for hook integration.")
     common = Path(git("rev-parse", "--git-common-dir").decode().strip())
-    hook = common / "hooks/pre-push"
-    hook.parent.mkdir(parents=True, exist_ok=True)
-    if hook.is_symlink() or (hook.exists() and hook.read_text() != HOOK):
-        raise ValueError(f"Existing {hook} preserved. Chain ./review --pre-push in that hook.")
+    hooks = {common / "hooks/pre-push": HOOK, common / "hooks/commit-msg": COMMIT_HOOK}
+    for path, content in hooks.items():
+        known = (content, LEGACY_HOOK) if path.name == "pre-push" else (content,)
+        if path.is_symlink() or (path.exists() and path.read_text() not in known):
+            raise ValueError(f"Existing {path} preserved. See docs/deployment.md for hook integration.")
     # Pin the hook's code and rubric independently of whichever branch is checked out.
     installed = common / "doodlex-review"
     (installed / SKILL_PATH).mkdir(parents=True, exist_ok=True)
     for name in ("SKILL.md", "LICENSE", "verdict.schema.json"):
         shutil.copyfile(SKILL / name, installed / SKILL_PATH / name)
-    shutil.copy(ROOT / "review", installed / "review")
-    if not hook.exists():
-        with hook.open("x") as output:
-            output.write(HOOK)
-    hook.chmod(0o755)
-    print(f"Installed {hook} for this clone.")
+    for name in ("review", "commit"):
+        shutil.copy(ROOT / name, installed / name)
+    for path, content in hooks.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        path.chmod(0o755)
+        print(f"Installed {path} for this clone.")
 
 
 def commit(ref):
     return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
 
 
-def outgoing():
+def outgoing(remote, url):
     # Use the actual ref updates negotiated by Git, including pushes of non-HEAD commits.
     for update in sys.stdin:
         _, tip, destination, base = update.split()
@@ -62,12 +70,19 @@ def outgoing():
         if base.strip("0"):
             yield commit(base), tip
         else:
-            # Compare a new branch to its fork point. For an initial push, review all files.
-            fork = subprocess.run(
-                ["git", "merge-base", "refs/remotes/origin/master", tip],
-                capture_output=True, text=True,
-            )
-            base = fork.stdout.strip() or git("hash-object", "-t", "tree", os.devnull).decode().strip()
+            # A URL, new master or missing tracking ref has no reliable baseline.
+            base = git("hash-object", "-t", "tree", os.devnull).decode().strip()
+            if (
+                destination != "refs/heads/master"
+                and remote in git("remote").decode().splitlines()
+                and git("remote", "get-url", "--", remote).decode().strip() == url
+            ):
+                fork = subprocess.run(
+                    ["git", "merge-base", f"refs/remotes/{remote}/master", tip],
+                    capture_output=True, text=True,
+                )
+                if fork.returncode == 0:
+                    base = fork.stdout.strip()
             yield base, tip
 
 
@@ -90,7 +105,6 @@ def check_private_paths(base, tip):
 
 
 def run_agent(base, tip, folder):
-    check_private_paths(base, tip)
     # Give the reviewer the committed snapshot, never the author's working tree.
     patch = git("diff", "--no-color", "--no-ext-diff", "--no-textconv", base, tip, "--")
     (folder / "changes.patch").write_bytes(patch)
@@ -163,20 +177,26 @@ def review(base, tip):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--install", action="store_true", help="install the pre-push hook in this clone")
-    mode.add_argument("--pre-push", action="store_true", help=argparse.SUPPRESS)
+    mode.add_argument("--install", action="store_true", help="install commit and pre-push hooks")
+    mode.add_argument("--pre-push", nargs=2, help=argparse.SUPPRESS)
     parser.add_argument("base", nargs="?", default="origin/master")
     parser.add_argument("tip", nargs="?", default="HEAD")
     args = parser.parse_args()
-    if not args.pre_push:
+    if args.pre_push is None:
         os.chdir(ROOT)
     if args.install:
         install()
-    elif args.pre_push:
-        for base, tip in dict.fromkeys(outgoing()):
+    elif args.pre_push is not None:
+        ranges = dict.fromkeys(outgoing(*args.pre_push))
+        for base, tip in ranges:
+            check_private_paths(base, tip)
+            subprocess.run([ROOT / "commit", "--check-push", base, tip], check=True)
+        for base, tip in ranges:
             review(base, tip)
     else:
-        review(commit(args.base), commit(args.tip))
+        base, tip = commit(args.base), commit(args.tip)
+        check_private_paths(base, tip)
+        review(base, tip)
 
 
 if __name__ == "__main__":

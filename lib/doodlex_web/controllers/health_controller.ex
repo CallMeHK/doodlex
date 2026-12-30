@@ -1,6 +1,9 @@
 defmodule DoodlexWeb.HealthController do
   use DoodlexWeb, :controller
 
+  # A version-only change must also invalidate incremental builds.
+  @external_resource Path.expand("../../../VERSION", __DIR__)
+
   plug :accepts, ["html"]
   plug :put_secure_browser_headers
 
@@ -10,7 +13,12 @@ defmodule DoodlexWeb.HealthController do
     conn
     |> put_resp_header("cache-control", "no-store")
     |> put_status(if(healthy, do: :ok, else: :service_unavailable))
-    |> render(:index, layout: false, healthy: healthy, checked_at: DateTime.utc_now(:second))
+    |> render(:index,
+      layout: false,
+      healthy: healthy,
+      version: to_string(Application.spec(:doodlex, :vsn)),
+      checked_at: DateTime.utc_now(:second)
+    )
   end
 
   defp database_available? do

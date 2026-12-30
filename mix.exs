@@ -4,7 +4,7 @@ defmodule Doodlex.MixProject do
   def project do
     [
       app: :doodlex,
-      version: "0.1.0",
+      version: File.read!(Path.join(__DIR__, "VERSION")) |> String.trim(),
       elixir: "~> 1.14",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
@@ -71,7 +71,12 @@ defmodule Doodlex.MixProject do
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       "assets.build": ["tailwind default", "tailwind admin", "esbuild default"],
-      "assets.deploy": ["tailwind default --minify", "tailwind admin --minify", "esbuild default --minify", "phx.digest"]
+      "assets.deploy": [
+        "tailwind default --minify",
+        "tailwind admin --minify",
+        "esbuild default --minify",
+        "phx.digest"
+      ]
     ]
   end
 end
