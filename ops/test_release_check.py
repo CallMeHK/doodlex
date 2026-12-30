@@ -1,4 +1,6 @@
 import os
+import sqlite3
+from contextlib import closing
 import subprocess
 from pathlib import Path
 import tempfile
@@ -107,6 +109,19 @@ class ReleaseSnapshotTest(unittest.TestCase):
                 commands = [c.args[0] for c in self.run_command.call_args_list]
                 self.assertEqual(commands[-3], ("./ops/asset-tools", str(self.root / "_build")))
                 self.assertEqual(commands[-1], ("./check",))
+
+    def test_p1_snapshot_opens_empty_wal_database_before_migrations(self):
+        def command(cmd, **kwargs):
+            if cmd == ("./check",):
+                database = kwargs["cwd"] / "doodlex_test.db"
+                self.assertTrue(database.exists())
+                with closing(sqlite3.connect(database)) as db:
+                    self.assertEqual(db.execute("PRAGMA journal_mode").fetchone(), ("wal",))
+                    self.assertFalse(db.execute("SELECT name FROM sqlite_master").fetchall())
+
+        self.run_command.side_effect = command
+        with tempfile.TemporaryDirectory(dir=self.cache) as tmp:
+            release.check(Path(tmp), False)
 
     def test_p1_failed_check_preserves_private_traces_after_snapshot_cleanup(self):
         error = subprocess.CalledProcessError(1, "./check")

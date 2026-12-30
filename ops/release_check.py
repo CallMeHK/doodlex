@@ -1,11 +1,13 @@
 """Run all local checks on committed HEAD with isolated, reusable Mix dependencies."""
 import argparse
+from contextlib import closing
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import platform
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -86,6 +88,13 @@ def check(source, cold):
 
     run("./ops/asset-tools", str(ROOT / "_build"))
     run("npm", "--prefix", "test/browser", "ci", "--prefer-offline", "--no-audit", "--no-fund")
+    # Initialize WAL once before the Ecto pool races to change journal mode.
+    # This database exists only inside the fresh snapshot. Ecto runs all migrations.
+    database = source / "doodlex_test.db"
+    database.touch(exist_ok=False)
+    with closing(sqlite3.connect(database)) as db:
+        if db.execute("PRAGMA journal_mode=WAL").fetchone() != ("wal",):
+            raise RuntimeError("Could not initialize test database in WAL mode")
     try:
         run("./check")
     except subprocess.CalledProcessError:
