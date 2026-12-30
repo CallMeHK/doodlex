@@ -17,7 +17,7 @@
 | Operations and demo | `/dashboard` and `/thermostat` | Superuser plug. LiveDashboard uses telemetry. ThermostatLive in `live/todos_live.ex` only increments socket state. |
 | Mail preview | `/dev/mailbox` | Compiled with dev routes enabled. |
 
-[CoreComponents](../lib/doodlex_web/components/core_components.ex) provides shared navigation, inputs and Markdown rendering. The résumé reads the application's packaged `priv/static/markdown/resume.md` at request time, converts with Earmark with escaping disabled and emits raw HTML. Only use trusted files. The PDF is a separate static asset. Changing Markdown does not regenerate it. The generated PageController template is outside the active home path.
+[CoreComponents](../lib/doodlex_web/components/core_components.ex) provides shared navigation and inputs. Edit the [résumé template](../lib/doodlex_web/controllers/resume_html.ex) directly. The PDF and legacy Markdown download remain separate static files. The generated PageController template is outside the active home path.
 
 ## Party Tracker
 

@@ -6,7 +6,7 @@ A personal homepage and résumé alongside a real-time tabletop RPG Party Tracke
 
 ## Local development
 
-The app uses Phoenix 1.7.10, LiveView 0.20.2, Ecto and SQLite. Use the versions in your checkout's `.tool-versions` and check `mix.exs` before compiling. The local pins match the production builder (Elixir 1.18.2 and Erlang/OTP 27.2.4). With mise, run `mise install` for the selected versions and use `mise exec -- mix ...` if needed. Install Hex, Rebar and a C build toolchain for native dependencies.
+The app uses Phoenix 1.7.26, LiveView 1.0.22, Ecto and SQLite. Use the versions in your checkout's `.tool-versions` and check `mix.exs` before compiling. The local pins match the production builder (Elixir 1.18.2 and Erlang/OTP 27.2.4). With mise, run `mise install` for the selected versions and use `mise exec -- mix ...` if needed. Install Hex, Rebar and a C build toolchain for native dependencies.
 
 From the project root, for a fresh local database without demo accounts, run
 
@@ -32,7 +32,7 @@ To try the tracker with demo data, enter `test_alias` for a five-character roste
 | Boot, persistence, accounts, tracker | [lib/doodlex](lib/doodlex), [migrations](priv/repo/migrations) |
 | Requests, templates, LiveViews, access | [lib/doodlex_web](lib/doodlex_web), [router](lib/doodlex_web/router.ex) |
 | Runtime and build settings | [config](config), [Mix aliases](mix.exs), [lockfile](mix.lock) |
-| Browser assets | [assets](assets), [static files](priv/static), [résumé source](priv/static/markdown/resume.md) |
+| Browser assets | [assets](assets), [static files](priv/static), [résumé source](lib/doodlex_web/controllers/resume_html.ex) |
 | Tests and fixtures | [test](test), [support](test/support) |
 | Production entry point | [systemd](ops/doodlex.service) runs the [release launcher](rel/overlays/bin/server) behind nginx. |
 

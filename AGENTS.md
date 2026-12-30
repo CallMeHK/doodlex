@@ -24,7 +24,7 @@ Doodlex is a single Phoenix app for a personal site, résumé and shared tableto
 - Follow `lib/doodlex_web/router.ex` through the pipeline, LiveView mount and event handlers. Loading a user permits anonymous visitors. Verify authorization at the server operation and scope character lookups to the intended session. Preserve the shared-link workflow unless the task changes access requirements.
 - Tracker views use inline HEEx. Check both embedded form changesets and persisted schemas in `lib/doodlex/party_tracker/`. Add new migrations under `priv/repo/migrations/` for deployed schema changes. Consider existing rows and SQLite constraints.
 - For HP changes, check both session and detail views, sender assigns and peer broadcasts. Exercise two connected views, boundary values and persistence after reload.
-- Edit original assets, templates and undigested Markdown. Avoid hand-editing vendor icons, compiled assets or fingerprinted copies. Check diffs after asset tasks. Keep the two Tailwind profiles distinct.
+- Edit original assets and templates, including the résumé in `resume_html.ex`. Avoid hand-editing vendor icons, compiled assets or fingerprinted copies. Check diffs after asset tasks. Keep the two Tailwind profiles distinct.
 - Update the linked docs if commands, access rules, event payloads, data paths or operational assumptions change. Mark observations from the server with a date and deployed revision.
 
 ## Verify
