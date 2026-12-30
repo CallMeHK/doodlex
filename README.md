@@ -2,11 +2,11 @@
 
 A personal homepage and résumé alongside a real-time tabletop RPG Party Tracker. A GM creates a campaign session and shares its link or alias. Players can manage characters and see hit points change across open views.
 
-[Code map and routes](docs/architecture.md) · [DigitalOcean deployment guide](docs/deployment.md) · [Agent instructions](AGENTS.md)
+[Code map and routes](docs/architecture.md) · [DigitalOcean deployment guide](docs/deployment.md) · [Upgrade plan](docs/upgrade-plan.md) · [Agent instructions](AGENTS.md)
 
 ## Local development
 
-The app uses Phoenix 1.7.10, LiveView 0.20.2, Ecto and SQLite. Use the versions in your checkout's `.tool-versions` and check `mix.exs` before compiling. This working copy targets Elixir 1.18.2 with Erlang/OTP 27.2.4. GitHub revision `5611f9b` still specifies `main-otp-26` and OTP 26.2.1. With mise, run `mise install` for the selected versions and use `mise exec -- mix ...` if needed. Install Hex, Rebar and a C build toolchain for native dependencies.
+The app uses Phoenix 1.7.10, LiveView 0.20.2, Ecto and SQLite. Use the versions in your checkout's `.tool-versions` and check `mix.exs` before compiling. The local pins match the production builder (Elixir 1.18.2 and Erlang/OTP 27.2.4). With mise, run `mise install` for the selected versions and use `mise exec -- mix ...` if needed. Install Hex, Rebar and a C build toolchain for native dependencies.
 
 From the project root, for a fresh local database without demo accounts, run
 
