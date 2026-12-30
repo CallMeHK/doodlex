@@ -3,6 +3,7 @@ from contextlib import closing
 import fcntl
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -27,14 +28,18 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def migration_history(db):
+    versions = {row[0] for row in db.execute("SELECT version FROM schema_migrations")}
+    require(versions, "Missing schema history")
+    return versions
+
+
 def snapshot(source, destination):
     with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db, \
             closing(sqlite3.connect(destination)) as copy:
         db.backup(copy)
         require(copy.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "Corrupt snapshot")
-        versions = {row[0] for row in copy.execute("SELECT version FROM schema_migrations")}
-        require(versions, "Missing schema history")
-        return versions
+        return migration_history(copy)
 
 
 def backup(old, stopped=False):
@@ -138,31 +143,70 @@ def migrate(target):
     ], check=True)
 
 
+def check_boot_guard(marker):
+    # Read the loaded unit, including overrides, before taking the site offline.
+    result = subprocess.check_output([
+        "busctl", "--json=short", "get-property", "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1/unit/doodlex_2eservice",
+        "org.freedesktop.systemd1.Unit", "Conditions",
+    ])
+    # The condition must be mandatory (not a trigger) and negated.
+    guard = ["ConditionPathExists", False, True, str(marker)]
+    require(any(row[:4] == guard for row in json.loads(result)["data"]),
+            "Install the migration guard in doodlex.service and reload systemd")
+
+
+def sync_release_directory():
+    fd = os.open(ROOT, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def activate(old, target, rollback):
+    marker = ROOT / "migration-pending"
+    require(not marker.exists(), "Migration recovery required before deployment")
     require(target.parent == RELEASES and target.is_dir(), "Unknown release")
     wanted = migrations(target)
     if old == target:
         healthy(old)
+        with closing(sqlite3.connect(DB.as_uri() + "?mode=ro", uri=True)) as db:
+            require(migration_history(db) == wanted, "Unexpected live schema, inspect before deploying")
         return
     require(running(old), "Unexpected live executable or database handle")
     applied = backup(old)
     require(applied == migrations(old), "Unexpected live schema, inspect before switching")
     compatible = applied == wanted if rollback else applied <= wanted
     require(compatible, "Incompatible migration history")
+    if applied != wanted:
+        check_boot_guard(marker)
     safe_to_restart = True
     service("stop")
     try:
         if applied != wanted:
             # Capture every final write after the listener has drained.
             final = backup(old, stopped=True)
+            # Persist the systemd boot guard before any schema change, even on abrupt exit.
+            marker.touch(mode=0o600, exist_ok=False)
             safe_to_restart = False
+            sync_release_directory()
             require(final == applied, "Schema changed during shutdown")
             migrate(target)
+            require(backup(target, stopped=True) == wanted, "Migration history does not match target")
         switch(CURRENT, target)
+        if not safe_to_restart:
+            # Make the compatible pointer durable before allowing systemd to start.
+            sync_release_directory()
+            marker.unlink()
+            sync_release_directory()
         service("start")
         healthy(target)
         switch(PREVIOUS, old)
     except Exception:
+        if not safe_to_restart and not marker.exists():
+            marker.touch(mode=0o600, exist_ok=False)
+            sync_release_directory()
         service("stop")
         if not safe_to_restart:
             print("Migration attempted or schema changed. Inspect schema and backup before manual recovery.", file=sys.stderr)

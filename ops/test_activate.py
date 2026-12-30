@@ -35,6 +35,8 @@ class ActivationTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
+        self.marker = root / "migration-pending"
+        self.enterContext(patch.object(app, "ROOT", root))
         self.old = root / "old"
         self.new = root / "new"
         self.old.mkdir()
@@ -45,6 +47,10 @@ class ActivationTest(unittest.TestCase):
             self.enterContext(patch.object(app, key, value))
         app.switch(app.CURRENT, self.old)
         self.running = self.enterContext(patch.object(app, "running", return_value=True))
+        condition = ["ConditionPathExists", False, True, str(self.marker), 0]
+        self.bus = self.enterContext(patch.object(
+            app.subprocess, "check_output", return_value=json.dumps({"data": [condition]})
+        ))
         self.service = self.enterContext(patch.object(app, "service"))
         self.healthy = self.enterContext(patch.object(app, "healthy"))
         self.migrate = self.enterContext(patch.object(app, "migrate"))
@@ -114,7 +120,79 @@ class ActivationTest(unittest.TestCase):
         self.migrate.side_effect = RuntimeError("partial migration")
         with self.assertRaisesRegex(RuntimeError, "partial migration"):
             app.activate(self.old, self.new, False)
+        self.assertTrue(self.marker.exists())
         self.service.assert_called_with("stop")
+        self.healthy.assert_not_called()
+
+    def test_p1_same_revision_rejects_missing_or_extra_migrations(self):
+        for expected in ({1, 2}, {2}):
+            with self.subTest(expected=expected):
+                self.schema.return_value = expected
+                with self.assertRaisesRegex(RuntimeError, "Unexpected live schema"):
+                    app.activate(self.old, self.old, False)
+        self.service.assert_not_called()
+        self.migrate.assert_not_called()
+        self.assertFalse(app.BACKUPS.exists())
+
+    def test_p0_unloaded_boot_guard_blocks_migration_before_shutdown(self):
+        self.schema.side_effect = [{1, 2}, {1}]
+        self.bus.return_value = '{"data":[]}'
+        with self.assertRaisesRegex(RuntimeError, "Install the migration guard"):
+            app.activate(self.old, self.new, False)
+        self.service.assert_not_called()
+        self.migrate.assert_not_called()
+
+    def test_p0_failed_post_migration_health_restores_guard(self):
+        self.schema.side_effect = [{1, 2}, {1}]
+        self.healthy.side_effect = RuntimeError("unhealthy")
+        with patch.object(app, "backup", side_effect=[{1}, {1}, {1, 2}]):
+            with self.assertRaisesRegex(RuntimeError, "unhealthy"):
+                app.activate(self.old, self.new, False)
+        self.assertTrue(self.marker.exists())
+        self.service.assert_called_with("stop")
+
+    def test_p0_interrupted_migration_blocks_boot_and_later_deploys(self):
+        self.schema.side_effect = [{1, 2}, {1}]
+
+        def interrupted(target):
+            self.assertTrue(self.marker.is_file())
+            raise KeyboardInterrupt
+
+        self.migrate.side_effect = interrupted
+        with self.assertRaises(KeyboardInterrupt):
+            app.activate(self.old, self.new, False)
+        self.assertTrue(self.marker.is_file())
+        unit = Path(__file__).with_name("doodlex.service").read_text()
+        self.assertIn("ConditionPathExists=!/opt/doodlex/migration-pending", unit.splitlines())
+        self.service.reset_mock()
+        with self.assertRaisesRegex(RuntimeError, "recovery"):
+            app.activate(self.old, self.old, False)
+        self.service.assert_not_called()
+
+    def test_p0_successful_migration_unblocks_only_the_new_release(self):
+        self.schema.side_effect = [{1, 2}, {1}]
+
+        def migrate(target):
+            self.assertTrue(self.marker.exists())
+            self.db.execute("INSERT INTO schema_migrations VALUES(2)")
+            self.db.commit()
+
+        def service(action):
+            if action == "start":
+                self.assertEqual(app.CURRENT.resolve(), self.new)
+                self.assertFalse(self.marker.exists())
+
+        self.migrate.side_effect = migrate
+        self.service.side_effect = service
+        app.activate(self.old, self.new, False)
+        self.assertFalse(self.marker.exists())
+        self.healthy.assert_called_once_with(self.new)
+
+    def test_p0_incomplete_migration_keeps_boot_blocked(self):
+        self.schema.side_effect = [{1, 2}, {1}]
+        with self.assertRaisesRegex(RuntimeError, "Migration history"):
+            app.activate(self.old, self.new, False)
+        self.assertTrue(self.marker.exists())
         self.healthy.assert_not_called()
 
     def test_p1_same_revision_checks_without_restart(self):

@@ -1,6 +1,7 @@
 [Unit]
 Description=Doodlex Phoenix release
 After=network.target
+ConditionPathExists=!/opt/doodlex/migration-pending
 
 [Service]
 User=doodlex
