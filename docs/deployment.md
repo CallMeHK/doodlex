@@ -48,16 +48,21 @@ Use `./deploy` on this droplet. The standard `mix assets.deploy` alias digests t
 
 ## One-command deployment
 
-From the workstation, after testing and reviewing the intended commit on `master`, run
+Install the [independent review hook](../README.md#independent-review-before-push) on each workstation clone with `./review --install`. Run from the project root with the release committed on `master`.
 
 ```sh
-git push origin master
-./deploy
+mise exec -- ./check && git push origin master && ./deploy --smoke
 ```
+
+Git calls the hook before it updates a branch. Each distinct outgoing range gets its own ephemeral, read-only Codex reviewer. Existing branches use the previous remote tip. A new branch uses its common ancestor with `origin/master`, falling back to the full tree if necessary. Tags and branch deletions have no branch code to review. A P0/P1 blocker or an incomplete review stops the entire push. Fix the issue, rerun tests and commit the correction before trying again. P2–P4 suggestions can wait.
+
+Keep the commands chained so a failed review or push stops deployment. The hook is local to this clone. GitHub web edits, other clones without the hook and clients that skip hooks fall outside it. Running `./deploy` separately checks the pushed revision and starts deployment without performing a retrospective review.
+
+If a clone already has a pre-push hook, the installer stops without replacing it. When integrating manually, save Git's reference updates from standard input once and feed the same bytes to both the existing hook and `./review --pre-push`. Propagate either failure. Simply running the two commands in sequence can leave the second hook with no updates to inspect. The reviewer reads a Git diff and a `git archive` snapshot. Revisit snapshot generation if adding `export-ignore` or `export-subst` attributes, since those can omit or rewrite context files.
 
 [The script](../deploy) requires the existing SSH alias `doodlex`, agent access, a known host key and the original PM2/asdf installation. Set `DOODLEX_URL` to the public HTTPS origin or put that origin on one line in the ignored file `.local-ops/site-url`. Without a URL the default command checks only the droplet's loopback listener. The original workstation has a site URL configured.
 
-For **deployment with browser verification**, use `./deploy --smoke` in place of `./deploy` above. Install the [browser dependencies](../README.md#verification) on the workstation first. The flag validates the HTTPS origin and lists the eligible checks before SSH. After the public health check passes, it runs `./check prod` from the workstation. If the browser suite fails, the deployment has already happened. Inspect the failure and rerun `./check prod` without restarting the server.
+The `--smoke` flag adds browser verification. Install the [browser dependencies](../README.md#verification) on the workstation first. The flag validates the HTTPS origin and lists the eligible checks before SSH. After the public health check passes, it runs `./check prod` from the workstation. If the browser suite fails, the deployment has already happened. Inspect the failure and rerun `./check prod` without restarting the server.
 
 To preview the tests offline, run `./check prod --list`. Only [anonymous P0/P1 checks](../README.md#production-browser-checks) marked `@prod` are eligible. They exercise HTTPS, guest access, LiveView WebSockets and digested assets. The local `./check p0 p1` selection includes writes to disposable test data and stays on the workstation.
 

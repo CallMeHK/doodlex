@@ -44,9 +44,31 @@ The [deployment guide](docs/deployment.md) covers the verified launch chain, mig
 
 ### Deploy from this workstation
 
-Run the [local checks](#verification) before pushing. After committing and pushing the reviewed changes to `master`, run `./deploy` from the project root. Use `./deploy --smoke` to include the [production browser checks](#production-browser-checks) after restart. Both deploy the pushed commit over `ssh doodlex`. Uncommitted edits stay local. The [deployment guide](docs/deployment.md#one-command-deployment) explains the backup, build, PM2 restart and checks.
+Run `./review --install` once per clone. With the intended release committed on `master`, run the [local checks](#verification), push through independent review, then deploy with the [production browser checks](#production-browser-checks).
+
+```sh
+mise exec -- ./check && git push origin master && ./deploy --smoke
+```
+
+Git stops a rejected push before updating the remote. The command chain stops there too. The [deployment guide](docs/deployment.md#one-command-deployment) explains the backup, build, PM2 restart and checks.
 
 Open [the local health page](http://localhost:4000/health) to see website and database status. The production page uses the same path. It renders HTML with a fresh UTC timestamp and a **Check again** link.
+
+### Independent review before push
+
+The [review script](review) needs Git, Python 3.12+ and a signed-in Codex CLI on the workstation. Check `codex login status` before your first push. The installer preserves existing hooks and custom hook paths. The hook runs locally on branch pushes, uses Codex inference and needs no GitHub Actions or software on the droplet.
+
+The installer copies the reviewer and rubric into the clone's Git directory so switching branches cannot replace them. After reviewing a change to the review tool or skill, run `./review --install` again to adopt it. The hook checks for private filenames such as `.secret`, `.local-ops/` and SQLite files throughout outgoing history. If a private file was committed, remove it from the unpublished history before retrying. This check cannot detect secrets embedded in arbitrary code.
+
+Git supplies each outgoing branch tip and its previous remote commit. A fresh, read-only Codex session uses the [Doodlex review skill](.agents/skills/doodlex-review/SKILL.md) to inspect their combined diff and the committed source. Local edits and ignored files stay out. `./review` previews `origin/master` to `HEAD` without pushing. Use `./review BASE TIP` for another committed range. A preview never exempts a push from review.
+
+| Result | Next step |
+| --- | --- |
+| Approved, including any P2–P4 advice | Git proceeds. Consider suggestions separately. |
+| Rejected for a P0 or P1 regression | Check the reported location, trigger and fix. Correct the issue or demonstrate the intended behavior with a regression test. Commit, retest and push the revised range. |
+| Incomplete review | Git stops. Resolve CLI, authentication, missing Git history or response errors and retry. |
+
+The [hook tests](test/review_test.exs) use local Git remotes and a stand-in reviewer. Run them with `mix test test/review_test.exs` without a Codex account.
 
 ## Verification
 

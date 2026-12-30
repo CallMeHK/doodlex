@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Run the independent Doodlex reviewer manually or as a Git pre-push hook."""
+import argparse
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+ROOT = Path(__file__).resolve().parent
+SKILL_PATH = Path(".agents/skills/doodlex-review")
+SKILL = ROOT / SKILL_PATH
+HOOK = """#!/bin/sh
+# Doodlex independent review
+common=$(git rev-parse --git-common-dir) || exit 1
+exec "$common/doodlex-review/review" --pre-push
+"""
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args])
+
+
+def install():
+    if subprocess.run(
+        ["git", "config", "--get", "core.hooksPath"], stdout=subprocess.DEVNULL
+    ).returncode == 0:
+        raise ValueError("Custom core.hooksPath in use. Chain ./review --pre-push in that hook.")
+    common = Path(git("rev-parse", "--git-common-dir").decode().strip())
+    hook = common / "hooks/pre-push"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    if hook.is_symlink() or (hook.exists() and hook.read_text() != HOOK):
+        raise ValueError(f"Existing {hook} preserved. Chain ./review --pre-push in that hook.")
+    # Pin the hook's code and rubric independently of whichever branch is checked out.
+    installed = common / "doodlex-review"
+    (installed / SKILL_PATH).mkdir(parents=True, exist_ok=True)
+    for name in ("SKILL.md", "LICENSE", "verdict.schema.json"):
+        shutil.copyfile(SKILL / name, installed / SKILL_PATH / name)
+    shutil.copy(ROOT / "review", installed / "review")
+    if not hook.exists():
+        with hook.open("x") as output:
+            output.write(HOOK)
+    hook.chmod(0o755)
+    print(f"Installed {hook} for this clone.")
+
+
+def commit(ref):
+    return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
+
+
+def outgoing():
+    # Use the actual ref updates negotiated by Git, including pushes of non-HEAD commits.
+    for update in sys.stdin:
+        _, tip, destination, base = update.split()
+        if not destination.startswith("refs/heads/") or not tip.strip("0"):
+            continue
+        tip = commit(tip)
+        if base.strip("0"):
+            yield commit(base), tip
+        else:
+            # Compare a new branch to its fork point. For an initial push, review all files.
+            fork = subprocess.run(
+                ["git", "merge-base", "refs/remotes/origin/master", tip],
+                capture_output=True, text=True,
+            )
+            base = fork.stdout.strip() or git("hash-object", "-t", "tree", os.devnull).decode().strip()
+            yield base, tip
+
+
+def check_private_paths(base, tip):
+    # A rewrite can expose deleted lines from the old tree. A later deletion can
+    # also hide an outgoing private file from both endpoint trees.
+    paths = git("ls-tree", "-r", "--name-only", "-z", base, "--")
+    paths += git("ls-tree", "-r", "--name-only", "-z", tip, "--")
+    paths += git(
+        "log", "--format=", "--name-only", "--no-renames", "--root",
+        "-m", "-z", f"{base}..{tip}", "--",
+    )
+    for raw in set(paths.split(b"\0")):
+        path = Path(os.fsdecode(raw))
+        if (
+            ".local-ops" in path.parts or path.name in (".secret", ".env")
+            or path.name.endswith(".db") or ".db-" in path.name
+        ):
+            raise ValueError("Private files in the review range. Inspect Git history locally before sharing.")
+
+
+def run_agent(base, tip, folder):
+    check_private_paths(base, tip)
+    # Give the reviewer the committed snapshot, never the author's working tree.
+    patch = git("diff", "--no-color", "--no-ext-diff", "--no-textconv", base, tip, "--")
+    (folder / "changes.patch").write_bytes(patch)
+    with tarfile.open(fileobj=io.BytesIO(git("archive", "--format=tar", tip))) as source:
+        source.extractall(folder / "source", members=(m for m in source if m.isfile()), filter="data")
+
+    report = folder / "result.json"
+    prompt = f"""{(SKILL / 'SKILL.md').read_text()}
+
+Review {base}..{tip} now. Read changes.patch in this directory, then inspect
+relevant files in source/ (the candidate snapshot). Report paths relative to
+source/. Use only read-only inspection tools here. Set complete=false if you
+cannot inspect the patch. The caller derives the verdict from your findings.
+"""
+    command = [
+        "codex", "exec", "--ephemeral", "--ignore-user-config", "--sandbox", "read-only",
+        "--skip-git-repo-check", "-c", 'approval_policy="never"',
+        "--output-schema", str(SKILL / "verdict.schema.json"),
+        "--output-last-message", str(report), "-",
+    ]
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "SSH_"))}
+    result = subprocess.run(command, cwd=folder, input=prompt, text=True, env=env,
+                            capture_output=True, timeout=600)
+    if result.returncode:
+        # CLI progress can contain patch excerpts. Keep that out of Git's output.
+        raise ValueError(f"Codex exited {result.returncode}. Check codex login status and CLI access.")
+    return json.loads(report.read_text())
+
+
+def text_field(record, key):
+    value = record[key]
+    if not isinstance(value, str):
+        raise ValueError(f"Invalid {key} in reviewer output")
+    value = " ".join(value.split())
+    if not value or not value.isprintable():
+        raise ValueError(f"Invalid {key} in reviewer output")
+    return value
+
+
+def review(base, tip):
+    if base == tip:
+        print("No outgoing changes.")
+        return
+    print(f"Independent Doodlex review {base[:10]}..{tip[:10]}", flush=True)
+    with tempfile.TemporaryDirectory(prefix="doodlex-review-") as directory:
+        report = run_agent(base, tip, Path(directory))
+    summary = text_field(report, "summary")
+    if report["complete"] is not True:
+        raise ValueError(summary)
+    if not isinstance(report["findings"], list):
+        raise ValueError("Invalid findings in reviewer output")
+    blocked = False
+    print(summary)
+    for finding in report["findings"]:
+        priority = finding["priority"]
+        line = finding["line"]
+        if priority not in ("P0", "P1", "P2", "P3", "P4") or type(line) is not int or line < 1:
+            raise ValueError("Invalid finding priority or line")
+        path = text_field(finding, "path")
+        impact = text_field(finding, "impact")
+        fix = text_field(finding, "fix")
+        print(f"[{priority}] {path}:{line}  {impact}\n  Suggested fix: {fix}")
+        blocked |= priority in ("P0", "P1")
+    if blocked:
+        sys.stdout.flush()
+        sys.exit("REJECTED. Fix the P0/P1 findings, retest, commit and push again for a fresh review.")
+    print("APPROVED. Any P2–P4 findings are advisory.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--install", action="store_true", help="install the pre-push hook in this clone")
+    mode.add_argument("--pre-push", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("base", nargs="?", default="origin/master")
+    parser.add_argument("tip", nargs="?", default="HEAD")
+    args = parser.parse_args()
+    if not args.pre_push:
+        os.chdir(ROOT)
+    if args.install:
+        install()
+    elif args.pre_push:
+        for base, tip in dict.fromkeys(outgoing()):
+            review(base, tip)
+    else:
+        review(commit(args.base), commit(args.tip))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, tarfile.TarError) as error:
+        print(f"Review incomplete. {error}", file=sys.stderr)
+        sys.exit("No approval. Resolve the review error and retry.")
