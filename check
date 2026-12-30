@@ -49,10 +49,20 @@ run_deploy_tests() {
 run_deploy_tests
 
 export MIX_ENV=test
-mix test "$@"
-mix assets.build
-set --
-if [ -n "$levels" ]; then
-  set -- --grep "@p[$levels]\b"
-fi
-exec "$playwright" test -c test/browser/playwright.config.js "$@"
+# Compile before either VM reads the shared test build. The browser server
+# uses its own in-memory database, separate from ExUnit's migrated database.
+mix compile
+mix test --no-compile "$@" &
+unit=$!
+browser_checks() {
+  mix assets.build || return 1
+  set --
+  if [ -n "$levels" ]; then
+    set -- --grep "@p[$levels]\b"
+  fi
+  DOODLEX_PRECOMPILED=1 "$playwright" test -c test/browser/playwright.config.js "$@"
+}
+status=0
+browser_checks || status=$?
+wait "$unit" || status=$?
+exit "$status"

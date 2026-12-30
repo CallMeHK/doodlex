@@ -15,7 +15,9 @@ module.exports = defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'mix run --no-start --no-halt test/browser/server.exs',
+    command: process.env.DOODLEX_PRECOMPILED === '1'
+      ? 'mix run --no-compile --no-start --no-halt test/browser/server.exs'
+      : 'mix run --no-start --no-halt test/browser/server.exs',
     cwd: '../..',
     env: { MIX_ENV: 'test' },
     url: baseURL + '/health',
