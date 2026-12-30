@@ -1,10 +1,33 @@
 from pathlib import Path
+import json
 import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import activate as app
+
+
+class ReleaseTest(unittest.TestCase):
+    def test_p1_packaged_migrations_ignore_formatter_and_check_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "VERSION").write_text("1.2.3")
+            priv = root / "lib/doodlex-1.2.3/priv"
+            folder = priv / "repo/migrations"
+            folder.mkdir(parents=True)
+            (folder / ".formatter.exs").touch()
+            (folder / "20241201_create_sessions.exs").touch()
+            static = priv / "static"
+            static.mkdir()
+            assets = {"assets/" + name: name for name in ("app.js", "app.css", "utilities.css")}
+            (static / "cache_manifest.json").write_text(json.dumps({"latest": assets}))
+            for asset in assets.values():
+                (static / asset).touch()
+            self.assertEqual(app.migrations(root), {20241201})
+            (static / "utilities.css").unlink()
+            with self.assertRaisesRegex(RuntimeError, "Missing asset"):
+                app.migrations(root)
 
 
 class ActivationTest(unittest.TestCase):

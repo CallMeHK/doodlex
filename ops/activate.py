@@ -67,7 +67,10 @@ def migrations(path):
     manifest = json.loads((static / "cache_manifest.json").read_text())["latest"]
     for asset in ["assets/app.js", "assets/app.css", "assets/utilities.css", *manifest]:
         require((static / manifest[asset]).is_file(), "Missing asset " + asset)
-    return {int(p.name.split("_")[0]) for p in (priv / "repo/migrations").glob("*.exs")}
+    files = (priv / "repo/migrations").glob("[0-9]*_*.exs")
+    versions = [int(p.name.split("_", 1)[0]) for p in files]
+    require(versions and len(set(versions)) == len(versions), "Missing or duplicate migrations")
+    return set(versions)
 
 
 def unpack(sha, ver, archive, digest):
