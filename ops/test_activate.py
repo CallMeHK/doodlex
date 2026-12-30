@@ -3,7 +3,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import activate as app
 
@@ -150,6 +150,27 @@ class ActivationTest(unittest.TestCase):
                 app.activate(self.old, self.new, False)
         self.assertTrue(self.marker.exists())
         self.service.assert_called_with("stop")
+
+    def test_p0_marker_write_failure_still_stops_unhealthy_release(self):
+        self.check_guard_failure(Path, "touch")
+
+    def test_p0_marker_sync_failure_still_stops_unhealthy_release(self):
+        self.check_guard_failure(app, "sync_release_directory")
+
+    def check_guard_failure(self, owner, operation):
+        self.schema.side_effect = [{1, 2}, {1}]
+
+        def unhealthy(target):
+            # Fail only the recovery write, after the new release has started.
+            self.enterContext(patch.object(owner, operation, side_effect=OSError("disk full")))
+            raise RuntimeError("unhealthy")
+
+        self.healthy.side_effect = unhealthy
+        with patch.object(app, "backup", side_effect=[{1}, {1}, {1, 2}]):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                app.activate(self.old, self.new, False)
+        self.assertEqual(self.service.call_args_list, [call("stop"), call("start"), call("stop")])
+        self.assertEqual(app.CURRENT.resolve(), self.new)
 
     def test_p0_interrupted_migration_blocks_boot_and_later_deploys(self):
         self.schema.side_effect = [{1, 2}, {1}]

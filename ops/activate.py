@@ -204,10 +204,13 @@ def activate(old, target, rollback):
         healthy(target)
         switch(PREVIOUS, old)
     except Exception:
-        if not safe_to_restart and not marker.exists():
-            marker.touch(mode=0o600, exist_ok=False)
-            sync_release_directory()
-        service("stop")
+        try:
+            if not safe_to_restart and not marker.exists():
+                marker.touch(mode=0o600, exist_ok=False)
+                sync_release_directory()
+        finally:
+            # A failed guard write must never leave the unhealthy release running.
+            service("stop")
         if not safe_to_restart:
             print("Migration attempted or schema changed. Inspect schema and backup before manual recovery.", file=sys.stderr)
         else:
