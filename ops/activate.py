@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -78,17 +79,36 @@ def migrations(path):
     return set(versions)
 
 
+def tree_digest(root):
+    """Cover every relative name, type, mode and byte before changing permissions."""
+    digest = hashlib.sha256()
+    require(root.is_dir() and not root.is_symlink(), "Invalid upload directory")
+    for path in sorted(root.rglob("*"), key=lambda p: str(p.relative_to(root))):
+        info = path.lstat()
+        mode = info.st_mode
+        require(stat.S_ISDIR(mode) or (stat.S_ISREG(mode) and info.st_nlink == 1),
+                "Unexpected file type or hard link in release")
+        content = hashlib.sha256(path.read_bytes()).hexdigest() if stat.S_ISREG(mode) else ""
+        digest.update(json.dumps([str(path.relative_to(root)), mode, content]).encode() + b"\n")
+    return digest.hexdigest()
+
+
 def unpack(sha, ver, archive, digest):
     require(re.fullmatch("[0-9a-f]{40}", sha), "Invalid commit")
-    require(hashlib.sha256(archive.read_bytes()).hexdigest() == digest, "Bad upload")
+    directory = archive.is_dir()
+    actual = tree_digest(archive) if directory else hashlib.sha256(archive.read_bytes()).hexdigest()
+    require(actual == digest, "Bad upload")
     target = RELEASES / sha
     if target.exists():
         require(version(target) == ver, "Release mismatch")
         return target
     with tempfile.TemporaryDirectory(dir=RELEASES) as tmp:
         stage = Path(tmp) / "release"
-        stage.mkdir()
-        subprocess.run(["tar", "--no-same-owner", "-xzf", archive, "-C", stage], check=True)
+        if directory:
+            archive.rename(stage)
+        else:
+            stage.mkdir()
+            subprocess.run(["tar", "--no-same-owner", "-xzf", archive, "-C", stage], check=True)
         (stage / "VERSION").write_text(ver + "\n")
         subprocess.run(["chgrp", "-R", "doodlex", stage], check=True)
         subprocess.run(["chmod", "-R", "g+rX,o-rwx", stage], check=True)
@@ -120,7 +140,8 @@ def running(path):
 
 def healthy(path):
     expected = f'<dd id="app-version">{version(path)}</dd>'
-    for _ in range(40):
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
         try:
             with urlopen("http://127.0.0.1:4000/health", timeout=2) as response:
                 html = response.read().decode()
@@ -128,7 +149,7 @@ def healthy(path):
                 return
         except (URLError, OSError):
             pass
-        time.sleep(1)
+        time.sleep(0.2)
     raise RuntimeError("Failed health, process or database check for " + path.name)
 
 
@@ -238,4 +259,7 @@ def main(args):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    if len(sys.argv) == 3 and sys.argv[1] == "--tree-digest":
+        print(tree_digest(Path(sys.argv[2])))
+    else:
+        main(sys.argv[1:])

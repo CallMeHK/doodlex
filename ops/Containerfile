@@ -10,10 +10,21 @@ RUN mix deps.compile
 COPY asset-tools /asset-tools
 RUN /asset-tools
 # ops/build exports only the allowed Git paths into this context.
+# Podman invalidates the entire seed on source changes. The final Mix pass
+# tracks VERSION via HealthController's external resource.
+COPY lib lib
+COPY priv priv
+COPY config config
+COPY assets assets
+ARG DOODLEX_COLD=0
+RUN if [ "$DOODLEX_COLD" != 1 ]; then ERL_FLAGS="+S 4:4" mix compile; fi
 COPY . .
-# Keep scheduler settings scoped to Mix. Rehearse the exact gzip sent by SSH.
-RUN set -e; \
-    ERL_FLAGS="+S 4:4 +sbwt none +sbwtdcpu none +sbwtdio none" mix do compile + assets.deploy + release; \
+ARG DOODLEX_ASSET_TOOLCHAIN
+ARG REHEARSAL
+# Run a fresh packaging and rehearsal step even on a retry of the same SHA.
+RUN --mount=type=cache,id=doodlex-prod-assets,target=/asset-cache,sharing=locked set -e; \
+    test -n "$REHEARSAL"; touch VERSION; \
+    ERL_FLAGS="+S 4:4 +sbwt none +sbwtdcpu none +sbwtdio none" ./cache-assets /asset-cache; \
     cd /app/_build/prod/rel/doodlex; \
     if [ "$(cat /app/VERSION)" = 0.2.0 ]; then ln -s ../lib/doodlex-0.2.0/priv bin/priv; fi; \
     tar -I 'gzip -1' -cf /release.tar.gz .; \

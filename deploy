@@ -9,11 +9,7 @@ if ! "$publish" && [ "${1:-}" = --rollback ]; then rollback=true; shift; fi
 if [ "${1:-}" = --smoke ]; then smoke=true; shift; fi
 [ "$#" -eq 0 ] || { echo "Usage: ./deploy [--rollback] [--smoke]" >&2; exit 2; }
 
-remote() {
-  ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ClearAllForwardings=yes \
-    -o ConnectTimeout=10 -S "$work/control" -o ControlMaster=auto \
-    -o ControlPersist=180 doodlex "$@"
-}
+remote() { ./ops/ssh doodlex "$@"; }
 fail() { echo "$*" >&2; exit 1; }
 site=${DOODLEX_URL:-}
 if [ -z "$site" ] && [ -f .local-ops/site-url ]; then site=$(cat .local-ops/site-url); fi
@@ -21,23 +17,18 @@ if [ -z "$site" ] && [ -f .local-ops/site-url ]; then site=$(cat .local-ops/site
 
 work=$(mktemp -d)
 upload=
+staging=
 cleanup() {
   if [ -n "$upload" ]; then remote "rm -f -- $upload" || echo "Check $upload" >&2; fi
+  if [ -n "$staging" ]; then remote "rm -rf -- $staging" || echo "Check $staging" >&2; fi
   if [ -S "$work/control" ]; then
     ssh -S "$work/control" -O exit doodlex 2>/dev/null || echo "SSH master already closed" >&2
   fi
   rm -rf "$work"
 }
 trap cleanup EXIT
-if "$smoke"; then
-  DOODLEX_URL="$site" ./check prod --list >/dev/null &
-  selection=$!
-fi
-status=0
-old=$(remote 'basename "$(readlink -e /opt/doodlex/current)"') || status=$?
-if "$smoke"; then wait "$selection" || fail "Production test selection failed."; fi
-[ "$status" -eq 0 ] || fail "Cannot read current release."
-[ "${#old}" -eq 40 ] && echo "$old" | grep -Eq '^[0-9a-f]{40}$' || fail "No active systemd release. Complete the one-time PM2 cutover in docs/deployment.md."
+export DOODLEX_SSH_CONTROL="$work/control"
+export DOODLEX_PREFLIGHT_SMOKE="$smoke" DOODLEX_URL="$site"
 target=$(git rev-parse --verify HEAD)
 git diff --quiet "$target" -- deploy ops || fail "Commit deployment tooling before running."
 git show "$target:ops/activate.py" > "$work/activate.py"
@@ -48,6 +39,8 @@ check_master() {
 }
 
 if "$rollback"; then
+  ./ops/preflight "$work" rollback
+  old=$(cat "$work/old")
   result=$(remote "python3 - $old rollback" < "$work/activate.py")
 else
   version=$(git show "$target:VERSION")
@@ -55,26 +48,44 @@ else
   case "$version" in *[!0-9.]*) fail "Invalid VERSION." ;; esac
   [ "$version" = "$trailer" ] && echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
     fail "Committed VERSION must match the release SemVer trailer."
-  git merge-base --is-ancestor "$old" "$target" || fail "Not a fast-forward from $old."
   if "$publish"; then
     [ "$(git remote get-url --push --all origin)" = https://github.com/CallMeHK/doodlex.git ] ||
       fail "Expected a single GitHub push URL for origin."
     ./review --publish "$target" "$work/release.tar.gz"
+  else
+    ./ops/preflight "$work" "$target"
   fi
+  old=$(cat "$work/old")
+  [ "${#old}" -eq 40 ] && echo "$old" | grep -Eq '^[0-9a-f]{40}$' || fail "Invalid preflight revision."
   check_master
   if [ "$old" != "$target" ]; then
     "$publish" || ./ops/build "$target" "$work/release.tar.gz"
-    digest=$(sha256sum "$work/release.tar.gz")
-    # Keep the path for cleanup even when SSH reports an interrupted transfer.
-    status=0
-    upload=$(remote 'set -e
-      file=$(mktemp /opt/doodlex/upload.XXXXXXXXXX)
-      echo "$file"
-      cat > "$file"' < "$work/release.tar.gz") || status=$?
-    if [ "${#upload}" -ne 30 ] || ! echo "$upload" | grep -Eq '^/opt/doodlex/upload\.[[:alnum:]]{10}$'; then upload=; fail "Invalid upload path."; fi
-    [ "$status" -eq 0 ] || fail "Release transfer failed."
+    if "$publish" && [ "${DOODLEX_FULL_UPLOAD:-0}" != 1 ]; then
+      mkdir "$work/tree"
+      tar --no-same-owner -xzpf "$work/release.tar.gz" -C "$work/tree"
+      digest=$(python3 "$work/activate.py" --tree-digest "$work/tree")
+      dir=$(remote 'mktemp -d /opt/doodlex/upload.XXXXXXXXXX')
+      [ "${#dir}" -eq 30 ] && echo "$dir" | grep -Eq '^/opt/doodlex/upload\.[[:alnum:]]{10}$' ||
+        fail "Invalid staging directory."
+      staging=$dir
+      candidate=$dir/tree
+      # Copy matching files, never share inodes with a live or retained release.
+      rsync -rpcz --stats --copy-dest="/opt/doodlex/releases/$old" -e ./ops/ssh \
+        "$work/tree/" "doodlex:$candidate/"
+    else
+      digest=$(sha256sum "$work/release.tar.gz")
+      # Keep the path for cleanup even when SSH reports an interrupted transfer.
+      status=0
+      upload=$(remote 'set -e
+        file=$(mktemp /opt/doodlex/upload.XXXXXXXXXX)
+        echo "$file"
+        cat > "$file"' < "$work/release.tar.gz") || status=$?
+      if [ "${#upload}" -ne 30 ] || ! echo "$upload" | grep -Eq '^/opt/doodlex/upload\.[[:alnum:]]{10}$'; then upload=; fail "Invalid upload path."; fi
+      [ "$status" -eq 0 ] || fail "Release transfer failed."
+      candidate=$upload
+    fi
     check_master
-    result=$(remote "python3 - $old $target $version $upload ${digest%% *}" < "$work/activate.py")
+    result=$(remote "python3 - $old $target $version $candidate ${digest%% *}" < "$work/activate.py")
   else
     result=$(remote "python3 - $old verify" < "$work/activate.py")
   fi

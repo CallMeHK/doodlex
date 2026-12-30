@@ -1,0 +1,50 @@
+#!/bin/bash
+# Called only from a fresh release snapshot or the isolated Podman build.
+set -euo pipefail
+cache=$1
+mkdir -p "$cache" priv/static/assets
+profiles=(utilities.css app.css app.js)
+tasks=(tailwind tailwind esbuild)
+names=(default admin default)
+flags=()
+commands=()
+if [[ $MIX_ENV == prod ]]; then
+  flags=(--minify)
+  commands=(compile + compile.app --force +)
+fi
+
+# Normalize checkout timestamps and ownership. Include locked JS dependencies,
+# tool binaries and task/config sources as well as Tailwind's template inputs.
+hash_files() {
+  tar --sort=name --mtime=@0 --owner=0 --group=0 -cf - "$@" | sha256sum | cut -d' ' -f1
+}
+common=$(hash_files mix.exs mix.lock config assets "$0" _build/{esbuild,tailwind}-linux-x64)
+templates=$(hash_files lib)
+misses=()
+for i in 0 1 2; do
+  file=${profiles[i]}
+  inputs=$common
+  if [[ ${tasks[i]} == tailwind ]]; then inputs+=$templates; fi
+  key=$(printf '%s\0' "$inputs" "$MIX_ENV" "$file" "${NODE_ENV:-}" "${TAILWIND_MODE:-}" "${ERL_FLAGS:-}" "${DOODLEX_ASSET_TOOLCHAIN:-}" | sha256sum | cut -d' ' -f1)
+  keys[i]=$key
+  if [[ ${DOODLEX_COLD:-0} != 1 && -s $cache/$file && -f $cache/$file.stamp ]] &&
+     [[ $(cat "$cache/$file.stamp") == "$key $(sha256sum < "$cache/$file")" ]]; then
+    cp "$cache/$file" "priv/static/assets/$file"
+    echo "Verified $MIX_ENV $file cache"
+  else
+    commands+=("${tasks[i]}" "${names[i]}" "${flags[@]}" +)
+    misses+=("$i")
+  fi
+done
+if [[ $MIX_ENV == prod ]]; then
+  mix do "${commands[@]}" phx.digest + release
+elif (( ${#commands[@]} )); then
+  mix do "${commands[@]:0:${#commands[@]}-1}"
+fi
+for i in "${misses[@]}"; do
+  file=${profiles[i]}
+  test -s "priv/static/assets/$file"
+  cp "priv/static/assets/$file" "$cache/$file.tmp"
+  mv "$cache/$file.tmp" "$cache/$file"
+  echo "${keys[i]} $(sha256sum < "$cache/$file")" > "$cache/$file.stamp"
+done

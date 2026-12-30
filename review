@@ -228,11 +228,12 @@ def release_gates(remote):
         fn(*args)
         print(f"Release gate {name} passed in {time.monotonic() - start:.1f}s", flush=True)
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        preflight = pool.submit(timed, "preflight", run, "./ops/preflight", str(archive.parent), tip)
         reviewer = pool.submit(timed, "review", review, base, tip)
         checks = pool.submit(timed, "checks", run, "./check", "release")
         build = pool.submit(timed, "build", run, "./ops/build", tip, str(archive))
-        for job in (reviewer, checks, build):
+        for job in (preflight, reviewer, checks, build):
             job.result()
     check_target(tip)
     if not archive.is_file() or not archive.stat().st_size:

@@ -49,6 +49,7 @@ test "$FAIL" != browser""",
                     path.write_text("#!/bin/sh\nset -eu\n" + script + "\n")
                     path.chmod(0o755)
                 env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", FAIL=failure, PHX_SERVER="true")
+                env.pop("DOODLEX_ASSET_CACHE", None)
                 result = subprocess.run(["./check", "p2"], cwd=root, env=env,
                                         capture_output=True, timeout=8)
                 self.assertEqual(result.returncode == 0, failure == "none", result.stderr)

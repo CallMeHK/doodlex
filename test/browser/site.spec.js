@@ -129,7 +129,7 @@ test('a failed login keeps the email and clears the password', { tag: '@p2' }, a
 test('canceling character deletion leaves the character accessible', { tag: '@p3' }, async ({ page }) => {
   await page.goto('/party-tracker');
   await connected(page);
-  await page.getByLabel('Session Alias').fill('north');
+  await page.getByLabel('Session Alias').fill('west');
   await page.getByRole('button', { name: 'Join Session' }).click();
   await page.locator('.character-card summary').click();
   await page.getByRole('link', { name: 'Go to Character' }).click();

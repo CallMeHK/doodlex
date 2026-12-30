@@ -12,6 +12,9 @@ class DeployTest(unittest.TestCase):
             with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 shutil.copy("deploy", root)
+                (root / "ops").mkdir()
+                for tool in ("preflight", "ssh"):
+                    shutil.copy("ops/" + tool, root / "ops")
                 git = root / "git"
                 git.write_text("#!/bin/sh\nexit 0\n")
                 git.chmod(0o755)
@@ -53,6 +56,9 @@ else:
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 shutil.copy("deploy", root)
+                (root / "ops").mkdir()
+                for tool in ("preflight", "ssh"):
+                    shutil.copy("ops/" + tool, root / "ops")
                 for name, body in {
                     "git": "exit 0",
                     "ssh": """
@@ -97,6 +103,8 @@ echo '<h1>All systems operational</h1><dd id="app-version">0.3.8</dd>'""",
                 root = Path(tmp)
                 shutil.copy("deploy", root)
                 (root / "ops").mkdir()
+                for tool in ("preflight", "ssh"):
+                    shutil.copy("ops/" + tool, root / "ops")
                 for name, body in {
                     "ops/build": 'echo artifact > "$2"',
                     "git": """
@@ -130,3 +138,48 @@ esac""",
                 self.assertEqual((root / "received").read_text(), "artifact\n")
                 self.assertTrue((root / "cleaned").exists())
                 self.assertEqual((root / "activated").exists(), fail == "none")
+
+    def test_p0_staged_release_waits_for_transfer_and_second_master_check(self):
+        for failure in ("none", "rsync", "drift"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                shutil.copy("deploy", root)
+                (root / "ops").mkdir()
+                shutil.copy("ops/ssh", root / "ops")
+                shutil.copy("ops/activate.py", root / "ops")
+                for name, body in {
+                    "git": """
+case "$1" in
+  rev-parse) echo "$SHA" ;;
+  log) echo 0.3.11 ;;
+  show) case "$2" in *VERSION) echo 0.3.11 ;; *) cat ops/activate.py ;; esac ;;
+  remote) echo https://github.com/CallMeHK/doodlex.git ;;
+  ls-remote)
+    if [ "$FAIL" = drift ] && [ -f sent ]; then echo stale; else echo "$SHA"; fi ;;
+esac""",
+                    "review": """
+echo "$OLD" > "$(dirname "$3")/old"
+tar czf "$3" deploy""",
+                    "rsync": """
+test "$3" = "--copy-dest=/opt/doodlex/releases/$OLD"
+touch sent
+test "$FAIL" != rsync""",
+                    "ssh": """
+for command do :; done
+case "$command" in
+  "mktemp -d "*) echo /opt/doodlex/upload.ABCDE12345 ;;
+  python3*) test -f sent; touch activated; echo Healthy "$SHA" 0.3.11 ;;
+  "rm -rf -- /opt/doodlex/upload.ABCDE12345") touch cleaned ;;
+  *) exit 1 ;;
+esac""",
+                }.items():
+                    script = root / name
+                    script.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
+                    script.chmod(0o755)
+                env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", FAIL=failure,
+                           SHA="b" * 40, OLD="a" * 40, DOODLEX_FULL_UPLOAD="0", DOODLEX_URL="")
+                result = subprocess.run(["./deploy", "--release"], cwd=root, env=env, capture_output=True)
+                self.assertEqual(result.returncode == 0, failure == "none", result.stderr)
+                self.assertTrue((root / "sent").exists())
+                self.assertTrue((root / "cleaned").exists())
+                self.assertEqual((root / "activated").exists(), failure == "none")

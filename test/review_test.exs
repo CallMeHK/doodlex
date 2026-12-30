@@ -416,6 +416,11 @@ defmodule Doodlex.ReleaseTest do
            test -f building
            test ! -f fail-check
            """},
+          {"ops/preflight",
+           ~S"""
+           test "$2" = "$(git rev-parse HEAD)"
+           test ! -f fail-preflight
+           """},
           {"ops/build",
            ~S"""
            test "$1" = "$(git rev-parse HEAD)"
@@ -450,7 +455,7 @@ defmodule Doodlex.ReleaseTest do
     assert String.trim(File.read!(Path.join(dir, "artifact"))) == remote_tip(dir)
   end
 
-  for failure <- ~w(fail-check fail-build P1) do
+  for failure <- ~w(fail-check fail-build fail-preflight P1) do
     @tag priority: :p0
     test "blocks release on #{failure}", %{tmp_dir: dir} do
       base = remote_tip(dir)

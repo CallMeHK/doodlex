@@ -28,3 +28,6 @@ Doodlex.PartyTrackerFixtures.session_fixture(%{alias: "north"})
 |> Doodlex.PartyTrackerFixtures.character_fixture()
 
 Doodlex.PartyTrackerFixtures.session_fixture(%{name: "Southbound", alias: "south"})
+
+Doodlex.PartyTrackerFixtures.session_fixture(%{name: "Westbound", alias: "west"})
+|> Doodlex.PartyTrackerFixtures.character_fixture()

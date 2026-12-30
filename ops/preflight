@@ -1,0 +1,20 @@
+#!/bin/sh
+# The publish hook waits for this read-only check before Git sends any commits.
+set -eu
+work=$1
+target=$2
+selection=
+export DOODLEX_SSH_CONTROL="$work/control"
+if [ "${DOODLEX_PREFLIGHT_SMOKE:-false}" = true ]; then
+  ./check prod --list >/dev/null &
+  selection=$!
+fi
+status=0
+old=$(./ops/ssh doodlex 'basename "$(readlink -e /opt/doodlex/current)"') || status=$?
+if [ -n "${selection:-}" ]; then wait "$selection"; fi
+[ "$status" -eq 0 ] && [ "${#old}" -eq 40 ] && echo "$old" | grep -Eq '^[0-9a-f]{40}$' ||
+  { echo "Cannot read current systemd release." >&2; exit 1; }
+if [ "$target" != rollback ]; then
+  git merge-base --is-ancestor "$old" "$target" || { echo "Not a fast-forward from $old." >&2; exit 1; }
+fi
+printf '%s\n' "$old" > "$work/old"

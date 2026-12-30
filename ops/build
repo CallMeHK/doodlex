@@ -25,10 +25,16 @@ if [ -n "${DOODLEX_CHECK_REVISION:-}" ]; then
   [ "$sha" = "$DOODLEX_CHECK_REVISION" ] || exit 1
   git archive "$sha" -- ops/Containerfile ops/test-release ops/asset-tools > "$work/tools.tar"
   tar xf "$work/tools.tar" --strip-components=1 -C "$work/src"
+  git show "$sha:ops/assets" > "$work/src/cache-assets"
+  chmod +x "$work/src/cache-assets"
 else
   # Standalone builds also support revisions predating the release tooling.
   cp ops/Containerfile ops/test-release ops/asset-tools "$work/src/"
+  cp ops/assets "$work/src/cache-assets"
 fi
-pod build --layers --platform linux/amd64 -t "localhost/doodlex:$sha" "$work/src"
+toolchain=$(sha256sum < "$work/src/Containerfile")
+pod build --layers --build-arg "DOODLEX_COLD=${DOODLEX_COLD:-0}" \
+  --build-arg "DOODLEX_ASSET_TOOLCHAIN=${toolchain%% *}" --build-arg "REHEARSAL=${work##*/}" \
+  --platform linux/amd64 -t "localhost/doodlex:$sha" "$work/src"
 container=$(pod create "localhost/doodlex:$sha" /bin/true)
 pod cp "$container:/release.tar.gz" "$out"

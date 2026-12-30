@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+exec ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ClearAllForwardings=yes \
+  -o ConnectTimeout=10 -S "$DOODLEX_SSH_CONTROL" -o ControlMaster=auto \
+  -o ControlPersist=180 "$@"

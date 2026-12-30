@@ -57,7 +57,11 @@ mix compile
 mix test --no-compile "$@" &
 unit=$!
 browser_checks() {
-  mix assets.build || return 1
+  if [ -n "${DOODLEX_ASSET_CACHE:-}" ]; then
+    ./ops/assets "$DOODLEX_ASSET_CACHE" || return 1
+  else
+    mix assets.build || return 1
+  fi
   set --
   if [ -n "$levels" ]; then
     set -- --grep "@p[$levels]\b"

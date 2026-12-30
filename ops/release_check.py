@@ -93,6 +93,8 @@ def check(source, cold):
     if "DOODLEX_CHECK_REVISION" in os.environ:
         env.setdefault("ERL_FLAGS", "+S 4:4 +sbwt none +sbwtdcpu none +sbwtdio none")
 
+    env.update(DOODLEX_ASSET_CACHE=str(CACHE / "assets"), DOODLEX_ASSET_TOOLCHAIN=key,
+               DOODLEX_COLD="1" if cold else os.getenv("DOODLEX_COLD", "0"))
     run("./ops/asset-tools", str(ROOT / "_build"))
     run("npm", "--prefix", "test/browser", "ci", "--prefer-offline", "--no-audit", "--no-fund")
     # Initialize WAL once before the Ecto pool races to change journal mode.
