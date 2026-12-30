@@ -17,7 +17,7 @@ module.exports = defineConfig({
   grep: /(?=.*@prod\b)(?=.*@p[01]\b)/,
   forbidOnly: true,
   fullyParallel: true,
-  workers: 2,
+  workers: 3,
   reporter: 'list',
   use: {
     baseURL: url.origin,

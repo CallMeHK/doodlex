@@ -47,3 +47,46 @@ else:
                 control = (root / "opened").read_text()
                 self.assertEqual((root / "closed").read_text(), control)
                 self.assertFalse(Path(control).parent.exists())
+
+    def test_p0_smoke_waits_for_both_checks_and_blocks_on_either_failure(self):
+        for failure in ("none", "selection", "ssh", "health", "browser"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                shutil.copy("deploy", root)
+                for name, body in {
+                    "git": "exit 0",
+                    "ssh": """
+case "$*" in
+  *basename*) touch ssh; [ "$FAIL" != ssh ]; echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+  *rollback*) touch activated; echo Healthy abc 0.3.8 ;;
+  *) exit 1 ;;
+esac""",
+                    "check": """
+if [ "$2" = --list ]; then
+  touch selection
+  [ "$FAIL" != selection ]
+else
+  [ "$DOODLEX_EXPECTED_VERSION" = 0.3.8 ]
+  touch browser
+  for i in $(seq 1 100); do [ ! -f health ] || break; sleep 0.01; done
+  test -f health
+  [ "$FAIL" != browser ]
+fi""",
+                    "curl": """
+touch health
+for i in $(seq 1 100); do [ ! -f browser ] || break; sleep 0.01; done
+test -f browser
+[ "$FAIL" != health ]
+echo '<h1>All systems operational</h1><dd id="app-version">0.3.8</dd>'""",
+                }.items():
+                    script = root / name
+                    script.write_text("#!/bin/sh\nset -e\n" + body + "\n")
+                    script.chmod(0o755)
+                env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}",
+                           FAIL=failure, DOODLEX_URL="https://example.test")
+                result = subprocess.run(["./deploy", "--rollback", "--smoke"], cwd=root,
+                                        env=env, capture_output=True, timeout=8)
+                self.assertEqual(result.returncode == 0, failure == "none", result.stderr)
+                activated = failure not in ("selection", "ssh")
+                for name in ("activated", "health", "browser"):
+                    self.assertEqual((root / name).exists(), activated)

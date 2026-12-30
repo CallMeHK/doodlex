@@ -17,7 +17,7 @@ remote() {
 fail() { echo "$*" >&2; exit 1; }
 site=${DOODLEX_URL:-}
 if [ -z "$site" ] && [ -f .local-ops/site-url ]; then site=$(cat .local-ops/site-url); fi
-if "$smoke"; then DOODLEX_URL="$site" ./check prod --list >/dev/null; fi
+
 
 work=$(mktemp -d)
 upload=
@@ -29,7 +29,14 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-old=$(remote 'basename "$(readlink -e /opt/doodlex/current)"')
+if "$smoke"; then
+  DOODLEX_URL="$site" ./check prod --list >/dev/null &
+  selection=$!
+fi
+status=0
+old=$(remote 'basename "$(readlink -e /opt/doodlex/current)"') || status=$?
+if "$smoke"; then wait "$selection" || fail "Production test selection failed."; fi
+[ "$status" -eq 0 ] || fail "Cannot read current release."
 [ "${#old}" -eq 40 ] && echo "$old" | grep -Eq '^[0-9a-f]{40}$' || fail "No active systemd release. Complete the one-time PM2 cutover in docs/deployment.md."
 target=$(git rev-parse --verify HEAD)
 git diff --quiet "$target" -- deploy ops || fail "Commit deployment tooling before running."
@@ -73,14 +80,20 @@ if ! "$rollback"; then
 fi
 version=$(echo "$result" | awk '/^Healthy / {print $3}')
 [ -n "$version" ] || fail "No release confirmation."
-if [ -n "$site" ]; then
+verify_page() {
   url="${site%/}/health"
   page=$(curl --proto '=https' -fsS --max-time 15 "$url")
   printf '%s' "$page" | grep -q '<h1>All systems operational</h1>' || fail "Unexpected health page at $url"
   printf '%s' "$page" | grep -Fq "<dd id=\"app-version\">$version</dd>" || fail "Expected $version at $url"
   echo "Verified $url at $version"
-fi
+}
 if "$smoke"; then
-  DOODLEX_URL="$site" DOODLEX_EXPECTED_VERSION="$version" ./check prod ||
-    fail "Browser checks failed. Inspect before using ./deploy --rollback --smoke."
+  verify_page &
+  health=$!
+  status=0
+  DOODLEX_URL="$site" DOODLEX_EXPECTED_VERSION="$version" ./check prod || status=$?
+  wait "$health" || fail "Public health check failed."
+  [ "$status" -eq 0 ] || fail "Browser checks failed. Inspect before using ./deploy --rollback --smoke."
+elif [ -n "$site" ]; then
+  verify_page
 fi
