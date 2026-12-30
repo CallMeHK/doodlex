@@ -42,3 +42,6 @@ npm-debug.log
 /.elixir_ls/
 
 .secret
+
+# Host-specific deployment notes stay on the operator's machine.
+/.local-ops/

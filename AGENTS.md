@@ -1,0 +1,31 @@
+# Working in Doodlex
+
+Doodlex is a single Phoenix app for a personal site, résumé and shared tabletop Party Tracker. Start with [README](README.md) for setup, [the code map](docs/architecture.md) for request and data flows, and [deployment notes](docs/deployment.md) before touching production.
+
+## Before editing
+
+- Check `git status --short --branch` and `git diff`. The GitHub default branch is `master`. Keep unrelated edits, including local toolchain changes. Check the actual `.tool-versions`, `mix.exs` and `elixir -v` together. With mise, prefix Mix commands with `mise exec --` if PATH selects another version.
+- Treat existing SQLite files and their WAL/SHM sidecars as user data. Even starting the app under Mix normally runs pending migrations. Use a disposable checkout with no copied databases for experiments. Never run `mix ecto.reset` on valued data. Seeds contain public example credentials, create a superuser and are unsafe to repeat.
+- Keep secrets, account data, database copies and raw server output out of commits. This repository is public. Put host-specific observations in the ignored `.local-ops/` directory and never force-add it.
+
+## Production
+
+- Read [deployment.md](docs/deployment.md) and, on this workstation, `.local-ops/droplet.md` before operations. The 2026-12-30 SSH inventory found one DigitalOcean droplet running `master` at `5611f9b`. Check for drift before relying on that snapshot.
+- Local interactive shell is Fish. Use POSIX syntax inside quoted `ssh doodlex '...'` commands. Noninteractive SSH lacks the interactive version-manager setup. For an inventory use `ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ClearAllForwardings=yes doodlex '...'` with read-only checks. Avoid `pm2` commands that can launch a daemon, Mix tasks, live SQLite connections, raw environment dumps and unfiltered logs.
+- For an authorized deploy, test the reviewed commit, push it to `master` and run [`./deploy`](deploy) here. It checks the pushed SHA, takes a SQLite backup, builds and restarts the single instance, then checks the rendered [health page](lib/doodlex_web/controllers/health_html/index.html.heex). Verify public HTTPS separately if no site URL is configured. Keep the script and page checks in sync.
+- Production uses PM2 → [prod_start.sh](prod_start.sh) → Mix. Restarting can apply migrations to `doodlex.db` in the checkout. Preserve the ignored database, WAL/SHM, secret and asset manifest. Never use `git clean -x`, `mix setup` or seeds in production. Confirm a recoverable SQLite backup before changes.
+- The droplet's Elixir 1.17.0-dev / OTP 26 toolchain cannot satisfy the local `~> 1.18` change. Treat a runtime upgrade as a separate deployment decision. Verify the production asset digest after changes. A successful local `mix assets.build` does not refresh it.
+
+## Change the right layer
+
+- Follow `lib/doodlex_web/router.ex` through the pipeline, LiveView mount and event handlers. Loading a user permits anonymous visitors. Verify authorization at the server operation and scope character lookups to the intended session. Preserve the shared-link workflow unless the task changes access requirements.
+- Tracker views use inline HEEx. Check both embedded form changesets and persisted schemas in `lib/doodlex/party_tracker/`. Add new migrations under `priv/repo/migrations/` for deployed schema changes. Consider existing rows and SQLite constraints.
+- For HP changes, check both session and detail views, sender assigns and peer broadcasts. Exercise two connected views, boundary values and persistence after reload.
+- Edit original assets, templates and undigested Markdown. Avoid hand-editing vendor icons, compiled assets or fingerprinted copies. Check diffs after asset tasks. Keep the two Tailwind profiles distinct.
+- Update the linked docs if commands, access rules, event payloads, data paths or operational assumptions change. Mark observations from the server with a date and deployed revision.
+
+## Verify
+
+- Use `mix test path/to/file_test.exs` for focused checks, then `mix test`. Use `Doodlex.DataCase` or `DoodlexWeb.ConnCase` with `Phoenix.LiveViewTest`. Prefer serial database tests for SQLite. See README for the baseline.
+- Run `mix format --check-formatted <changed Elixir/HEEx files>` and `git diff --check` on your changes. Avoid repository-wide formatting churn. Run `mix assets.build` for UI changes and check the affected page. Credo is available via `mix credo`.
+- Report actual checks and failures. Keep source findings separate from verified deployment facts. Do not deploy, migrate production or restart services as part of documentation work.

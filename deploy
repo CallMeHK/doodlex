@@ -1,0 +1,117 @@
+#!/bin/sh
+# Run from the workstation after pushing master. Only committed code is deployed.
+set -eu
+cd "$(dirname "$0")"
+[ "$#" -eq 0 ] || { echo "Usage: ./deploy" >&2; exit 2; }
+target=$(git rev-parse --verify HEAD)
+site=${DOODLEX_URL:-}
+if [ -z "$site" ] && [ -f .local-ops/site-url ]; then
+  site=$(cat .local-ops/site-url)
+fi
+if ! git diff --quiet HEAD --; then
+  echo "Local edits are excluded. Deploying committed HEAD only." >&2
+fi
+
+echo "Checking GitHub master and droplet for $target"
+ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ClearAllForwardings=yes \
+  -o ConnectTimeout=10 doodlex "sh -s -- $target" <<'REMOTE'
+set -eu
+fail() { echo "$*" >&2; exit 1; }
+target=$1
+cd "$HOME/dev/doodlex"
+exec 9>.git/doodlex-deploy.lock
+flock -n 9 || fail "Another deployment is running."
+[ "$(git branch --show-current)" = master ] || fail "Server branch is not master."
+[ -z "$(git status --porcelain)" ] || fail "Server checkout has local changes."
+old=$(git rev-parse HEAD)
+git fetch origin master
+[ "$(git rev-parse FETCH_HEAD)" = "$target" ] || fail "Push the intended commit to master first."
+git merge-base --is-ancestor "$old" "$target" || fail "Cannot fast-forward the server."
+git diff --quiet "$old" "$target" -- .tool-versions || fail "Review the runtime upgrade separately."
+
+# Use the running daemon's Node installation, even over noninteractive SSH.
+export PM2_HOME="$HOME/.pm2"
+node=$(readlink "/proc/$(cat "$PM2_HOME/pm2.pid")/exe")
+export PATH="${node%/*}:$HOME/.asdf/shims:$HOME/.asdf/bin:$PATH"
+for tool in pm2 mix curl python3; do command -v "$tool" >/dev/null || fail "Missing $tool"; done
+beam=$(pgrep -P "$(cat "$PM2_HOME/pids/prod-start-0.pid")" -x beam.smp)
+[ "$(readlink "/proc/$beam/cwd")" = "$PWD" ] || fail "Unexpected running application."
+readlink /proc/"$beam"/fd/* | grep -Fxq "$PWD/doodlex.db" || fail "Unexpected live database."
+[ -f doodlex.db ] && [ -s .secret ] || fail "Missing database or secret."
+[ -z "${RELEASE_NAME+x}${DATABASE_PATH+x}" ] || fail "Unexpected release or database override."
+
+# SQLite's backup API includes committed WAL data. Test the restore in memory.
+umask 077
+backup="$HOME/backups/doodlex/$(date -u +%Y%m%dT%H%M%SZ)-$old"
+mkdir -p "$HOME/backups/doodlex"
+mkdir "$backup"
+python3 - "$backup/doodlex.db" <<'PY'
+import sqlite3, sys
+source = sqlite3.connect("file:doodlex.db?mode=ro", uri=True)
+snapshot = sqlite3.connect(sys.argv[1])
+source.backup(snapshot)
+source.close()
+snapshot.close()
+restored = sqlite3.connect(":memory:")
+sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True).backup(restored)
+if restored.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+    sys.exit("Backup failed integrity check")
+if not restored.execute("SELECT version FROM schema_migrations LIMIT 1").fetchone():
+    sys.exit("Backup has no migrations")
+PY
+cp priv/static/cache_manifest.json "$backup/"
+echo "Verified recovery copy at $backup"
+
+# Keep the existing VM running during the build. Startup applies pending migrations.
+git merge --ff-only "$target"
+export MIX_ENV=prod
+SECRET_KEY_BASE=$(awk 'NF && !/^[[:space:]]*#/ {n++; if (NF != 1) exit 1; key=$1} END {if (n != 1) exit 1; print key}' .secret)
+[ -n "$SECRET_KEY_BASE" ] || fail "Missing production key."
+export SECRET_KEY_BASE
+if ! git diff --quiet "$old" "$target" -- mix.exs mix.lock; then
+  mix deps.get --only prod </dev/null
+fi
+mix compile </dev/null
+mix assets.setup </dev/null
+mix assets.deploy </dev/null
+unset SECRET_KEY_BASE
+python3 - <<'PY'
+import gzip, json, pathlib, subprocess, sys
+root = pathlib.Path("priv/static")
+# Some compressed copies are tracked. Preserve their bytes across gzip versions.
+changed = subprocess.check_output(["git", "diff", "--name-only", "-z", "--", "priv/static/*.gz"])
+for name in changed.decode().split("\0"):
+    if name:
+        original = subprocess.check_output(["git", "show", "HEAD:" + name])
+        path = pathlib.Path(name)
+        if gzip.decompress(original) == gzip.decompress(path.read_bytes()):
+            path.write_bytes(original)
+manifest = json.loads((root / "cache_manifest.json").read_text())["latest"]
+for name in ("app.js", "app.css", "utilities.css"):
+    if not (root / manifest["assets/" + name]).is_file():
+        sys.exit("Missing digested asset " + name)
+PY
+git diff --quiet HEAD -- || fail "Build changed tracked files. Inspect before restarting."
+
+pm2 restart prod_start </dev/null
+for attempt in $(seq 1 45); do
+  if ! kill -0 "$beam" 2>/dev/null &&
+     html=$(curl -fs --max-time 3 http://127.0.0.1:4000/health) &&
+     printf '%s' "$html" | grep -q '<h1>All systems operational</h1>'; then
+    echo "Healthy on droplet at $(git rev-parse HEAD)"
+    exit 0
+  fi
+  sleep 1
+done
+fail "Health check failed. Inspect PM2 logs and recovery copy $backup before rollback."
+REMOTE
+
+if [ -n "$site" ]; then
+  url="${site%/}/health"
+  page=$(curl --proto '=https' -fsS --max-time 15 "$url")
+  printf '%s' "$page" | grep -q '<h1>All systems operational</h1>' ||
+    { echo "Unexpected health page at $url" >&2; exit 1; }
+  echo "Verified $url"
+else
+  echo "Set DOODLEX_URL to include a public HTTPS check."
+fi

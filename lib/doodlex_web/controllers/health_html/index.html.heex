@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Site health · Doodlex</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: #10191f;
+        color: #eef5f7;
+        font: 1rem/1.5 system-ui, sans-serif;
+      }
+      main { max-width: 38rem; margin: 10vh auto; padding: 1.25rem; }
+      a { color: #84d9ef; text-underline-offset: .2em; }
+      header, footer, dl div {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: .75rem;
+      }
+      article {
+        margin: 1.5rem 0;
+        background: #19262e;
+        border: 1px solid #344650;
+        border-radius: 1rem;
+        padding: clamp(1.25rem, 5vw, 2rem);
+      }
+      h1 { margin: 0 0 1.5rem; font-size: clamp(1.6rem, 5vw, 2.25rem); }
+      dl { margin: 0; }
+      dl div { padding-top: 1rem; border-top: 1px solid #344650; }
+      dl div + div { margin-top: 1rem; }
+      dd { margin: 0; color: #7ee4bc; font-weight: 600; }
+      dd::before { content: ""; display: inline-block; background: currentColor;
+        width: .55rem; height: .55rem; border-radius: 50%; margin: 0 .5rem .1rem 0; }
+      .unavailable { color: #ffc078; }
+      footer { color: #b7c8d1; font-size: .9rem; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <strong>Doodlex / Site health</strong>
+        <a href={~p"/"}>Home</a>
+      </header>
+      <article>
+        <h1><%= if @healthy, do: "All systems operational", else: "Service disruption" %></h1>
+        <dl>
+          <div>
+            <dt>Website</dt>
+            <dd>Online</dd>
+          </div>
+          <div>
+            <dt>Database</dt>
+            <dd class={if !@healthy, do: "unavailable"}>
+              <%= if @healthy, do: "Connected", else: "Unavailable" %>
+            </dd>
+          </div>
+        </dl>
+      </article>
+      <footer>
+        <time datetime={DateTime.to_iso8601(@checked_at)}>
+          Checked <%= Calendar.strftime(@checked_at, "%d %b %Y at %H:%M:%S UTC") %>
+        </time>
+        <a href={~p"/health"}>Check again</a>
+      </footer>
+    </main>
+  </body>
+</html>

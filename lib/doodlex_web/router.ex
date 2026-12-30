@@ -41,10 +41,10 @@ defmodule DoodlexWeb.Router do
     get "/resume", ResumeController, :index
   end
 
-  # Other scopes may use custom stacks.
-  # scope "/api", DoodlexWeb do
-  #   pipe_through :api
-  # end
+  # Avoid the account lookup so the page can report database outages.
+  scope "/", DoodlexWeb do
+    get "/health", HealthController, :index
+  end
 
   # Enable LiveDashboard and Swoosh mailbox preview in development
   if Application.compile_env(:doodlex, :dev_routes) do
