@@ -24,7 +24,7 @@ cleanup() {
 }
 trap cleanup EXIT
 old=$(remote 'basename "$(readlink -e /opt/doodlex/current)"')
-[ "${#old}" -eq 40 ] && echo "$old" | grep -Eq '^[0-9a-f]{40}$' || fail "No active systemd release."
+[ "${#old}" -eq 40 ] && echo "$old" | grep -Eq '^[0-9a-f]{40}$' || fail "No active systemd release. Complete the one-time PM2 cutover in docs/deployment.md."
 target=$(git rev-parse --verify HEAD)
 git diff --quiet "$target" -- deploy ops || fail "Commit deployment tooling before running."
 git show "$target:ops/activate.py" > "$work/activate.py"

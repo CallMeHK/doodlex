@@ -44,6 +44,7 @@ class ActivationTest(unittest.TestCase):
                                DB=root / "live.db").items():
             self.enterContext(patch.object(app, key, value))
         app.switch(app.CURRENT, self.old)
+        self.running = self.enterContext(patch.object(app, "running", return_value=True))
         self.service = self.enterContext(patch.object(app, "service"))
         self.healthy = self.enterContext(patch.object(app, "healthy"))
         self.migrate = self.enterContext(patch.object(app, "migrate"))
@@ -68,6 +69,31 @@ class ActivationTest(unittest.TestCase):
             db = sqlite3.connect(path)
             self.assertEqual(db.execute("SELECT * FROM live_data").fetchall(), [(42,)])
             db.close()
+        self.migrate.assert_not_called()
+
+    def test_p0_drift_blocks_backup_and_shutdown(self):
+        self.running.return_value = False
+        with self.assertRaisesRegex(RuntimeError, "Unexpected live"):
+            app.activate(self.old, self.new, False)
+        self.service.assert_not_called()
+        self.assertFalse(app.BACKUPS.exists())
+
+    def test_p1_final_backup_failure_restarts_before_migration(self):
+        self.schema.side_effect = [{1, 2}, {1}]
+        with patch.object(app, "backup", side_effect=[{1}, OSError("disk full")]):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                app.activate(self.old, self.new, False)
+        self.service.assert_called_with("start")
+        self.healthy.assert_called_once_with(self.old)
+        self.migrate.assert_not_called()
+
+    def test_p0_schema_drift_at_shutdown_stays_stopped(self):
+        self.schema.side_effect = [{1, 2}, {1}]
+        with patch.object(app, "backup", side_effect=[{1}, {1, 3}]):
+            with self.assertRaisesRegex(RuntimeError, "Schema changed"):
+                app.activate(self.old, self.new, False)
+        self.service.assert_called_with("stop")
+        self.healthy.assert_not_called()
         self.migrate.assert_not_called()
 
     def test_p0_failed_start_recovers_previous_release(self):

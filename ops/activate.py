@@ -103,17 +103,23 @@ def service(action):
     subprocess.run(["systemctl", action, "doodlex.service"], check=True)
 
 
+def running(path):
+    pid = subprocess.check_output(
+        ["systemctl", "show", "-p", "MainPID", "--value", "doodlex"]
+    ).decode().strip()
+    proc = Path("/proc") / pid
+    if not (proc / "exe").resolve().is_relative_to(path):
+        return False
+    return any(fd.resolve() == DB and fd.samefile(DB) for fd in (proc / "fd").iterdir())
+
+
 def healthy(path):
     expected = f'<dd id="app-version">{version(path)}</dd>'
     for _ in range(40):
         try:
             with urlopen("http://127.0.0.1:4000/health", timeout=2) as response:
                 html = response.read().decode()
-            pid = subprocess.check_output(["systemctl", "show", "-p", "MainPID", "--value", "doodlex"]).decode().strip()
-            proc = Path("/proc") / pid
-            if (expected in html and "<h1>All systems operational</h1>" in html
-                    and (proc / "exe").resolve().is_relative_to(path)
-                    and any(fd.resolve() == DB for fd in (proc / "fd").iterdir())):
+            if expected in html and "<h1>All systems operational</h1>" in html and running(path):
                 return
         except (URLError, OSError):
             pass
@@ -138,15 +144,19 @@ def activate(old, target, rollback):
     if old == target:
         healthy(old)
         return
+    require(running(old), "Unexpected live executable or database handle")
     applied = backup(old)
     require(applied == migrations(old), "Unexpected live schema, inspect before switching")
     compatible = applied == wanted if rollback else applied <= wanted
     require(compatible, "Incompatible migration history")
+    safe_to_restart = True
     service("stop")
     try:
         if applied != wanted:
             # Capture every final write after the listener has drained.
-            require(backup(old, stopped=True) == applied, "Schema changed during shutdown")
+            final = backup(old, stopped=True)
+            safe_to_restart = False
+            require(final == applied, "Schema changed during shutdown")
             migrate(target)
         switch(CURRENT, target)
         service("start")
@@ -154,8 +164,8 @@ def activate(old, target, rollback):
         switch(PREVIOUS, old)
     except Exception:
         service("stop")
-        if applied != wanted:
-            print("Migration attempted. Inspect schema and backup before manual recovery.", file=sys.stderr)
+        if not safe_to_restart:
+            print("Migration attempted or schema changed. Inspect schema and backup before manual recovery.", file=sys.stderr)
         else:
             switch(CURRENT, old)
             service("start")
