@@ -156,40 +156,35 @@ defmodule DoodlexWeb.PartyTracker.SessionLive do
   end
 
   def mount(%{"session_id" => id}, _session, socket) do
-    DoodlexWeb.Endpoint.subscribe("session:#{id}")
-    maybe_session = Session.get(id)
-    case maybe_session do
+    case Session.get(id) do
       %Session{} = session ->
-        characters = Character.get_by_session(id)
+        DoodlexWeb.Endpoint.subscribe("session:#{session.id}")
+        characters = Character.get_by_session(session.id)
         Enum.each(characters, fn character ->
           DoodlexWeb.Endpoint.subscribe("character:#{character.id}")
         end)
         {:ok,
           socket
-          |> assign(session: session, not_found: false )
+          |> assign(session: session)
           |> assign(characters: characters)
           |> assign(is_super: is_super(socket))
           |> assign(show_hp_btns: [])
         }
       nil ->
-        {:ok, assign(socket, not_found: true, session: nil)}
+        {:ok, redirect(socket, to: "/party-tracker")}
     end
   end
 
-  def handle_info(%{event: "update-character", payload: payload} = attrs, socket) do
-    payload_no_id = Map.delete(payload, :id)
-    character_id = payload.id
-    updates = Map.delete(payload, :id)
-    new_characters = Enum.map(socket.assigns.characters, fn character ->
-      if character.id == character_id do
-        Map.merge(character, updates)
-      else
-        character
-      end
+  def handle_info(%{event: "update-character", payload: payload}, socket) do
+    {:noreply, update_roster(socket, payload)}
+  end
+
+  defp update_roster(socket, payload) do
+    update(socket, :characters, fn characters ->
+      Enum.map(characters, fn character ->
+        if character.id == payload.id, do: Map.merge(character, payload), else: character
+      end)
     end)
-    {:noreply, 
-    socket
-    |> assign(characters: new_characters)}
   end
 
   def handle_event("toggle-hp-buttons", %{"id" => str_id} = params, socket) do
@@ -212,23 +207,18 @@ defmodule DoodlexWeb.PartyTracker.SessionLive do
     |> assign(show_hp_btns: new_value)}
   end
 
-  def handle_event("update-hp", %{"update" => update, "id" => id_str} = params, socket) do
-    IO.inspect params
-
-    id = String.to_integer(id_str)
-    value = String.to_integer(update)
-    {:ok, %{character_current_hp: character_current_hp, id: id}} = Character.update_hp(id, value)
-    DoodlexWeb.Endpoint.broadcast_from(self(), "character:#{id_str}", "update-character", %{character_current_hp: character_current_hp, id: id})
-    new_characters = Enum.map(socket.assigns.characters, fn character ->
-      if character.id == id do
-        Map.merge(character, %{character_current_hp: character_current_hp})
-      else
-        character
-      end
-    end)
-    {:noreply, 
-    socket
-    |> assign(characters: new_characters)}
+  def handle_event("update-hp", %{"update" => delta, "id" => raw_id}, socket)
+      when is_binary(raw_id) and is_binary(delta) do
+    with {id, ""} <- Integer.parse(raw_id),
+         {change, ""} <- Integer.parse(delta),
+         true <- Enum.any?(socket.assigns.characters, &(&1.id == id)),
+         {:ok, character} <- Character.update_hp(id, change) do
+      payload = %{id: id, character_current_hp: character.character_current_hp}
+      DoodlexWeb.Endpoint.broadcast_from(self(), "character:#{id}", "update-character", payload)
+      {:noreply, update_roster(socket, payload)}
+    else
+      _ -> {:noreply, socket}
+    end
   end
 
   def handle_event(event, params, socket) do

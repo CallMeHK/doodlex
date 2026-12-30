@@ -45,3 +45,8 @@ npm-debug.log
 
 # Host-specific deployment notes stay on the operator's machine.
 /.local-ops/
+
+# Local Playwright suite
+/test/browser/node_modules/
+/test/browser/test-results/
+/test/browser/playwright-report/

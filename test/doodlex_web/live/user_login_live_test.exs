@@ -4,15 +4,22 @@ defmodule DoodlexWeb.UserLoginLiveTest do
   import Phoenix.LiveViewTest
   import Doodlex.AccountsFixtures
 
+  @tag priority: :p0
+  test "public registration stays disabled", %{conn: conn} do
+    assert get(conn, "/users/register").status == 404
+  end
+
   describe "Log in page" do
+    @tag priority: :p1
     test "renders log in page", %{conn: conn} do
       {:ok, _lv, html} = live(conn, ~p"/users/log_in")
 
       assert html =~ "Log in"
-      assert html =~ "Register"
+      refute html =~ "/users/register"
       assert html =~ "Forgot your password?"
     end
 
+    @tag priority: :p2
     test "redirects if already logged in", %{conn: conn} do
       result =
         conn
@@ -25,6 +32,7 @@ defmodule DoodlexWeb.UserLoginLiveTest do
   end
 
   describe "user login" do
+    @tag priority: :p0
     test "redirects if user login with valid credentials", %{conn: conn} do
       password = "123456789abcd"
       user = user_fixture(%{password: password})
@@ -39,6 +47,7 @@ defmodule DoodlexWeb.UserLoginLiveTest do
       assert redirected_to(conn) == ~p"/"
     end
 
+    @tag priority: :p1
     test "redirects to login page with a flash error if there are no valid credentials", %{
       conn: conn
     } do
@@ -58,18 +67,7 @@ defmodule DoodlexWeb.UserLoginLiveTest do
   end
 
   describe "login navigation" do
-    test "redirects to registration page when the Register button is clicked", %{conn: conn} do
-      {:ok, lv, _html} = live(conn, ~p"/users/log_in")
-
-      {:ok, _login_live, login_html} =
-        lv
-        |> element(~s|main a:fl-contains("Sign up")|)
-        |> render_click()
-        |> follow_redirect(conn, ~p"/users/register")
-
-      assert login_html =~ "Register"
-    end
-
+    @tag priority: :p2
     test "redirects to forgot password page when the Forgot Password button is clicked", %{
       conn: conn
     } do

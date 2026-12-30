@@ -37,7 +37,7 @@ Keep the literal routes ahead of overlapping parameters. Both edit routes use `:
 
 1. PartyTrackerLive validates an AliasForm. Submit calls `Session.get_by_alias/1`, waits 1.5 seconds and redirects to the UUID URL or displays an error. A direct session link skips alias lookup. SessionLive stores the recent ID and name in browser localStorage under `recentSession`. The landing page reads that entry into its recent-session link.
 2. SessionLive fetches the session and its characters. Session create/edit returns to the roster. Character create/edit converts numeric form values and redirects to detail. Creation injects the session ID and defaults current HP to maximum unless supplied. Delete removes the character and navigates to the roster.
-3. Form submits consult the previously assigned changeset's validity. Check the submitted values independently when changing validation. Malformed integers, missing records and stale forms need tests. Some missing-record paths set nil assigns still referenced by templates.
+3. Character submits recast only the editable fields. The mounted view supplies the session and character IDs. Session and alias submits still consult the last assigned changeset's validity. Missing sessions and invalid or deleted character links redirect to the tracker. If another tab deletes a character, the next HP update from its detail view redirects to the roster.
 
 ### Live HP synchronization
 
@@ -53,13 +53,13 @@ Keep the literal routes ahead of overlapping parameters. Both edit routes use `:
 | --- | --- |
 | `users` | Unique case-insensitive email, bcrypt hash, confirmation time and `super_user` default false. |
 | `users_tokens` | User FK with cascade delete, unique context/token pair, recipient and insertion time. [UserToken](../lib/doodlex/accounts/user_token.ex) allows 60 days for sessions, one day for password reset, seven days for confirmation and email change. |
-| `sessions` | UUID primary key, name, description and alias. The changeset requires alias but the migration allows null and duplicates. Duplicate aliases can make `Repo.get_by` raise. Check legacy rows before adding constraints or repeating seeds. |
+| `sessions` | UUID primary key, name, description and alias. The changeset requires alias but the migration allows null and duplicates. Alias lookup returns no match for duplicate aliases. The original UUID links still work. Check legacy rows before adding constraints or repeating seeds. |
 | `characters` | Integer primary key, name, class, heritage, picture URL, level, current/max HP, AC and CDC. Schema requires binary session ID. Migration uses nullable `references(:sessions)` without explicit UUID type or cascade. Character name has a changeset constraint annotation but no matching unique index. Max HP must be positive for the health bar division. |
 
 [Accounts](../lib/doodlex/accounts.ex) handles registration, credentials and token workflows. UserSessionController hands successful password checks to [UserAuth](../lib/doodlex_web/user_auth.ex), which renews the session and optionally writes a signed remember-me cookie. Logout deletes the session token and disconnects the live socket. UserNotifier uses Doodlex.Mailer.
 
 ## Known gaps to account for
 
-- There is no campaign membership or character owner table. Anyone with a session link can access character actions. Detail checks the character's session ID. Edit loads the two records independently, and roster HP changes accept a character ID without checking membership. Establish intended permissions before changing shared access.
-- Registration is commented out in the router while links and tests remain. Tracker quick links to `/party-tracker/create-character` and `/party-tracker/join-session` lack routes. `join_session_live.ex` is empty.
+- There is no campaign membership or character owner table. Anyone with a session link can access character actions. Detail and edit check the character's session ID. Roster HP updates require an ID in the mounted roster. Establish intended permissions before changing shared access.
+- Public registration is disabled. Login and recovery pages omit registration links. Account creation is still available through the Accounts context. Tracker quick links to `/party-tracker/create-character` and `/party-tracker/join-session` lack routes. `join_session_live.ex` is empty.
 - Several tracker handlers inspect assigns or form values in logs. Keep logs private. Avoid introducing sensitive fields into debug output.

@@ -1,6 +1,7 @@
 defmodule DoodlexWeb.HealthControllerTest do
   use DoodlexWeb.ConnCase
 
+  @tag priority: :p0
   test "renders a public, uncached status page", %{conn: conn} do
     conn = get(conn, ~p"/health")
     body = html_response(conn, 200)
@@ -12,10 +13,13 @@ defmodule DoodlexWeb.HealthControllerTest do
     assert body =~ "UTC"
   end
 
+  @tag priority: :p1
   test "still renders when the database is unavailable", %{conn: conn} do
     # Dynamic repo selection is local to this test process.
     Doodlex.Repo.put_dynamic_repo(:offline_repo)
-    body = conn |> get(~p"/health") |> html_response(503)
+    response = get(conn, ~p"/health")
+    assert get_resp_header(response, "cache-control") == ["no-store"]
+    body = html_response(response, 503)
 
     assert body =~ "Service disruption"
     assert body =~ "Unavailable"

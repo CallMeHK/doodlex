@@ -36,6 +36,10 @@ defmodule Doodlex.DataCase do
   Sets up the sandbox based on the test tags.
   """
   def setup_sandbox(tags) do
+    unless tags[:priority] in [:p0, :p1, :p2, :p3, :p4] do
+      raise "Give every test a priority with @tag priority: :p0 through :p4"
+    end
+
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Doodlex.Repo, shared: not tags[:async])
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
   end

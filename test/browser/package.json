@@ -1,0 +1,13 @@
+{
+  "name": "doodlex-browser-tests",
+  "private": true,
+  "scripts": {
+    "test": "playwright test",
+    "install-browser": "playwright install chromium --only-shell"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "pico1": "npm:@picocss/pico@1.5.13",
+    "pico2": "npm:@picocss/pico@2.1.1"
+  }
+}

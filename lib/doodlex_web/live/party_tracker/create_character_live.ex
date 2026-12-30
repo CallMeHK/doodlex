@@ -66,6 +66,7 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
                     Max HP
                     <.finput
                       type="number"
+                      min="1"
                       field={@form[:character_max_hp]}
                     />
                   </label>
@@ -123,22 +124,7 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
       |> validate_required([
         :character_name, :character_class, :character_heritage, :character_picture, :character_level, :character_max_hp, :character_ac, :character_cdc
       ])
-    end
-
-    defp ensure_int(int?) do
-      if is_integer(int?), do: int?, else: String.to_integer(int?)
-    end
-
-    def convert_strings(form) do
-      %{"character_cdc" => character_cdc, "character_ac" => character_ac, "character_max_hp" =>  character_max_hp, "character_level" => character_level} = form
-      c_cdc = ensure_int(character_cdc)
-      c_ac = ensure_int(character_ac)
-      c_max_hp = ensure_int(character_max_hp)
-      c_level = ensure_int(character_level)
-
-      Map.merge(form, %{
-        "character_cdc" => c_cdc, "character_ac" => c_ac, "character_max_hp" =>  c_max_hp, "character_level" => c_level
-      })
+      |> validate_number(:character_max_hp, greater_than: 0)
     end
   end
 
@@ -147,12 +133,11 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
   end
 
   def mount(%{"method" => "edit"} = params, _session, socket) do
-    IO.puts "MOUNTED EDIT"
     maybe_id = Map.get(params, "session_id")
     maybe_character_id = Map.get(params, "id")
 
-    case {Session.get(maybe_id), Character.get(String.to_integer(maybe_character_id))} do
-      {%Session{id: id}, %Character{id: character_id} = character} ->
+    case {Session.get(maybe_id), Character.get(maybe_character_id)} do
+      {%Session{id: id}, %Character{id: character_id, session_id: ^maybe_id} = character} ->
         form_values = Map.take(character, [
         :character_name, :character_class, :character_heritage, :character_picture, :character_level, :character_max_hp, :character_ac, :character_cdc
       ])
@@ -165,12 +150,11 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
           |> assign_form(CharacterForm.changeset(%CharacterForm{} |> Map.merge(form_values)))
         }
       _ -> 
-        {:noreply, redirect(socket, to: "/party-tracker")}
+        {:ok, redirect(socket, to: "/party-tracker")}
     end
   end
 
   def mount(params, _session, socket) do
-    IO.puts "MOUNTED"
     maybe_id = Map.get(params, "session_id")
 
     case Session.get(maybe_id) do
@@ -183,78 +167,46 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
           |> assign_form(CharacterForm.changeset(%CharacterForm{}))
         }
       _ -> 
-        {:noreply, redirect(socket, to: "/party-tracker")}
+        {:ok, redirect(socket, to: "/party-tracker")}
     end
   end
 
-  def handle_event("change_character_form", %{"character_form" => character_form} = params, socket) do
-    form = %CharacterForm{}
-    |> CharacterForm.changeset(character_form)
-    |> to_form(action: :validate)
-
-    {:noreply, 
-      socket
-      |> assign(form: form)
-    }
+  def handle_event("change_character_form", %{"character_form" => params}, socket) do
+    form = CharacterForm.changeset(%CharacterForm{}, params) |> to_form(action: :validate)
+    {:noreply, assign(socket, form: form)}
   end
 
-  def handle_event("submit_character_form", %{"character_form" => character_form}, socket) do
-    IO.inspect socket.assigns
+  def handle_event(event, %{"character_form" => params}, socket)
+      when event in ["submit_character_form", "edit_character_form"] do
+    # Revalidate on submit. Only fields declared by CharacterForm are editable.
+    changeset = CharacterForm.changeset(%CharacterForm{}, params)
 
-    valid? = socket.assigns.form.source.valid?
+    if changeset.valid? do
+      case save_character(socket.assigns, changeset.changes) do
+        {:ok, character} ->
+          path = "/party-tracker/session/#{character.session_id}/character/#{character.id}"
+          {:noreply, redirect(socket, to: path)}
 
-    if valid? do
-      maybe_character = CharacterForm.convert_strings(character_form)
-      |> Map.merge(%{"session_id" => socket.assigns.session_id})
-      |> Character.create()
-      |> IO.inspect
-
-      case maybe_character do
-        {:ok, %Character{id: character_id}} -> 
-          IO.puts "character created successfully"
-          {:noreply, redirect(socket, to: "/party-tracker/session/#{socket.assigns.session_id}/character/#{Integer.to_string(character_id)}")}
-        {:error, _} -> 
-          {:noreply, 
-          socket
-          |> assign(:errors, {:error, "Unable to create character at this time. Please try again."})}
+        {:error, _} ->
+          {:noreply, assign(socket, :errors, {:error, "Unable to save character. Please try again."})}
       end
-
     else
-      {:noreply, 
-      socket
-      |> assign(:errors, {:error, "Must fill out all fields."})
-      }
+      {:noreply,
+       assign(socket,
+         form: to_form(changeset, action: :validate),
+         errors: {:error, "Must fill out all fields. Max HP must be positive."}
+       )}
     end
   end
 
-  def handle_event("edit_character_form", %{"character_form" => character_form}, socket) do
-    IO.inspect socket.assigns
+  defp save_character(%{method: :create, session_id: session_id}, attrs) do
+    Character.create(Map.put(attrs, :session_id, session_id))
+  end
 
-    valid? = socket.assigns.form.source.valid?
-
-    if valid? do
-      form = CharacterForm.convert_strings(character_form)
-      maybe_character = Character.update(socket.assigns.character_id, form) |> IO.inspect
-
-      case maybe_character do
-        {:ok, %Character{id: character_id}} -> 
-          IO.puts "character edited successfully"
-          {:noreply, redirect(socket, to: "/party-tracker/session/#{socket.assigns.session_id}/character/#{Integer.to_string(character_id)}")}
-        {:error, _} -> 
-          {:noreply, 
-          socket
-          |> assign(:errors, {:error, "Unable to create character at this time. Please try again."})}
-      end
-
-    else
-      {:noreply, 
-      socket
-      |> assign(:errors, {:error, "Must fill out all fields."})
-      }
-    end
+  defp save_character(%{method: :edit, character_id: id}, attrs) do
+    Character.update(id, attrs)
   end
 end
-
 
 # Character portrait dropdown that works if i want it later
 #                <fieldset class='grid'>

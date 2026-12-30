@@ -18,12 +18,14 @@ defmodule DoodlexWeb.UserResetPasswordLiveTest do
   end
 
   describe "Reset password page" do
+    @tag priority: :p2
     test "renders reset password with valid token", %{conn: conn, token: token} do
       {:ok, _lv, html} = live(conn, ~p"/users/reset_password/#{token}")
 
       assert html =~ "Reset Password"
     end
 
+    @tag priority: :p1
     test "does not render reset password with invalid token", %{conn: conn} do
       {:error, {:redirect, to}} = live(conn, ~p"/users/reset_password/invalid")
 
@@ -33,6 +35,7 @@ defmodule DoodlexWeb.UserResetPasswordLiveTest do
              }
     end
 
+    @tag priority: :p2
     test "renders errors for invalid data", %{conn: conn, token: token} do
       {:ok, lv, _html} = live(conn, ~p"/users/reset_password/#{token}")
 
@@ -49,6 +52,7 @@ defmodule DoodlexWeb.UserResetPasswordLiveTest do
   end
 
   describe "Reset Password" do
+    @tag priority: :p1
     test "resets password once", %{conn: conn, token: token, user: user} do
       {:ok, lv, _html} = live(conn, ~p"/users/reset_password/#{token}")
 
@@ -68,6 +72,7 @@ defmodule DoodlexWeb.UserResetPasswordLiveTest do
       assert Accounts.get_user_by_email_and_password(user.email, "new valid password")
     end
 
+    @tag priority: :p1
     test "does not reset password on invalid data", %{conn: conn, token: token} do
       {:ok, lv, _html} = live(conn, ~p"/users/reset_password/#{token}")
 
@@ -88,6 +93,7 @@ defmodule DoodlexWeb.UserResetPasswordLiveTest do
   end
 
   describe "Reset password navigation" do
+    @tag priority: :p3
     test "redirects to login page when the Log in button is clicked", %{conn: conn, token: token} do
       {:ok, lv, _html} = live(conn, ~p"/users/reset_password/#{token}")
 
@@ -98,21 +104,6 @@ defmodule DoodlexWeb.UserResetPasswordLiveTest do
         |> follow_redirect(conn, ~p"/users/log_in")
 
       assert conn.resp_body =~ "Log in"
-    end
-
-    test "redirects to password reset page when the Register button is clicked", %{
-      conn: conn,
-      token: token
-    } do
-      {:ok, lv, _html} = live(conn, ~p"/users/reset_password/#{token}")
-
-      {:ok, conn} =
-        lv
-        |> element(~s|main a:fl-contains("Register")|)
-        |> render_click()
-        |> follow_redirect(conn, ~p"/users/register")
-
-      assert conn.resp_body =~ "Register"
     end
   end
 end

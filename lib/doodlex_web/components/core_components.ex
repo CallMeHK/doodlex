@@ -134,7 +134,7 @@ defmodule DoodlexWeb.CoreComponents do
 
   """
   attr :field, Phoenix.HTML.FormField
-  attr :rest, :global, include: ~w(type)
+  attr :rest, :global, include: ~w(type min autocomplete)
   def finput(assigns) do
     ~H"""
     <input id={@field.id} name={@field.name} value={@field.value} {@rest} />

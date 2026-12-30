@@ -47,6 +47,7 @@ defmodule Doodlex.PartyTracker.Character do
       :character_cdc,
       :session_id
     ])
+    |> validate_number(:character_max_hp, greater_than: 0)
     |> unique_constraint(:character_name)
   end
 
@@ -66,8 +67,14 @@ defmodule Doodlex.PartyTracker.Character do
   end
 
   def get(id) do
-    Character
-    |> Repo.get(id)
+    # URL parameters must fit SQLite's signed 64-bit integer primary key.
+    case Ecto.Type.cast(:id, id) do
+      {:ok, id} when is_integer(id) and id > 0 and id <= 9_223_372_036_854_775_807 ->
+        Repo.get(Character, id)
+
+      _ ->
+        nil
+    end
   end
 
   def update(id, changes) do
@@ -119,8 +126,6 @@ defmodule Doodlex.PartyTracker.Character do
           maybe_new_hp < 0 -> 0
           true -> maybe_new_hp
         end
-        IO.puts "--- UPDATE_HP"
-        IO.inspect {hp, change, maybe_new_hp, new_current_hp}
         character
         |> Character.changeset(%{character_current_hp: new_current_hp})
         |> Repo.update()

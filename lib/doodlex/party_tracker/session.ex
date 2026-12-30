@@ -28,12 +28,18 @@ defmodule Doodlex.PartyTracker.Session do
   end
 
   def get(id) do
-    Session
-    |> Repo.get(id)
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} -> Repo.get(Session, uuid)
+      :error -> nil
+    end
   end
 
   def get_by_alias(alias) do
-    Repo.get_by(Session, alias: alias)
+    # Older databases can have duplicate aliases. Only resolve an unambiguous link.
+    case Repo.all(from s in Session, where: s.alias == ^alias, limit: 2) do
+      [session] -> session
+      _ -> nil
+    end
   end
 
 

@@ -12,11 +12,13 @@ defmodule DoodlexWeb.UserConfirmationLiveTest do
   end
 
   describe "Confirm user" do
+    @tag priority: :p3
     test "renders confirmation page", %{conn: conn} do
       {:ok, _lv, html} = live(conn, ~p"/users/confirm/some-token")
       assert html =~ "Confirm Account"
     end
 
+    @tag priority: :p2
     test "confirms the given token once", %{conn: conn, user: user} do
       token =
         extract_user_token(fn url ->
@@ -71,6 +73,7 @@ defmodule DoodlexWeb.UserConfirmationLiveTest do
       refute Phoenix.Flash.get(conn.assigns.flash, :error)
     end
 
+    @tag priority: :p1
     test "does not confirm email with invalid token", %{conn: conn, user: user} do
       {:ok, lv, _html} = live(conn, ~p"/users/confirm/invalid-token")
 

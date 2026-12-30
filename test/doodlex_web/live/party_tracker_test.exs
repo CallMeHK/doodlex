@@ -1,0 +1,155 @@
+defmodule DoodlexWeb.PartyTrackerTest do
+  use DoodlexWeb.ConnCase
+
+  import Phoenix.LiveViewTest
+  import Doodlex.AccountsFixtures
+  import Doodlex.PartyTrackerFixtures
+  alias Doodlex.PartyTracker.Character
+
+  @tag priority: :p0
+  test "only a superuser can manage sessions", %{conn: conn} do
+    session = session_fixture()
+    player = log_in_user(conn, user_fixture())
+    gm = log_in_user(conn, super_user_fixture())
+
+    for path <- [
+          "/party-tracker/session/all",
+          "/party-tracker/session/create",
+          "/party-tracker/session/#{session.id}/edit"
+        ] do
+      assert redirected_to(get(conn, path)) == "/"
+      assert redirected_to(get(player, path)) == "/"
+      assert {:ok, _view, _html} = live(gm, path)
+    end
+  end
+
+  @tag priority: :p1
+  test "shared links expose only this roster, without admin controls", %{conn: conn} do
+    session = session_fixture()
+    character_fixture(session)
+    character_fixture(session_fixture(), %{character_name: "Hidden guest"})
+
+    {:ok, roster, _} = live(conn, "/party-tracker/session/#{session.id}")
+    assert has_element?(roster, ".character-card", "Pip")
+    refute has_element?(roster, ".character-card", "Hidden guest")
+    refute has_element?(roster, "a", "Edit Session")
+    assert has_element?(roster, "a", "Create Character")
+  end
+
+  @tag priority: :p0
+  test "view and edit links require the character to belong to the session", %{conn: conn} do
+    session = session_fixture()
+    character = character_fixture(session_fixture())
+    path = "/party-tracker/session/#{session.id}/character"
+
+    for url <- ["#{path}/#{character.id}", "#{path}/edit/#{character.id}"] do
+      assert {:error, {:redirect, %{to: "/party-tracker"}}} = live(conn, url)
+    end
+  end
+
+  @tag priority: :p0
+  test "a roster cannot change another session's HP", %{conn: conn} do
+    session = session_fixture()
+    other = character_fixture(session_fixture())
+    {:ok, roster, _} = live(conn, "/party-tracker/session/#{session.id}")
+    render_click(roster, "update-hp", %{"id" => to_string(other.id), "update" => "-5"})
+    assert Character.get(other.id).character_current_hp == 12
+  end
+
+  @tag priority: :p2
+  test "missing and malformed session links return to the tracker", %{conn: conn} do
+    gm = log_in_user(conn, super_user_fixture())
+
+    for id <- [Ecto.UUID.generate(), "bad-link"] do
+      path = "/party-tracker/session/#{id}"
+
+      for {visitor, url} <- [
+            {conn, path},
+            {conn, "#{path}/character/create"},
+            {gm, "#{path}/edit"}
+          ] do
+        assert {:error, {:redirect, %{to: "/party-tracker"}}} = live(visitor, url)
+      end
+    end
+  end
+
+  @tag priority: :p2
+  test "deleted and invalid character links return to the tracker", %{conn: conn} do
+    session = session_fixture()
+    player = character_fixture(session)
+    assert {:ok, _} = Character.delete(player.id)
+    path = "/party-tracker/session/#{session.id}/character"
+
+    for id <- [player.id, "bad-link", "99999999999999999999"],
+        url <- ["#{path}/#{id}", "#{path}/edit/#{id}"] do
+      assert {:error, {:redirect, %{to: "/party-tracker"}}} = live(conn, url)
+    end
+  end
+
+  @tag priority: :p1
+  test "an open character view recovers if a second player deletes it", %{conn: conn} do
+    session = session_fixture()
+    player = character_fixture(session)
+    roster = "/party-tracker/session/#{session.id}"
+    {:ok, detail, _} = live(conn, "#{roster}/character/#{player.id}")
+    assert {:ok, _} = Character.delete(player.id)
+    detail |> element("button", "5 Damage") |> render_click()
+    assert_redirect(detail, roster)
+    refute Character.get(player.id)
+  end
+
+  @tag priority: :p2
+  test "malformed HP inputs leave both views usable and preserve HP", %{conn: conn} do
+    session = session_fixture()
+    player = character_fixture(session)
+    path = "/party-tracker/session/#{session.id}"
+    {:ok, roster, _} = live(conn, path)
+    {:ok, detail, _} = live(conn, "#{path}/character/#{player.id}")
+
+    for delta <- ["", "-5hp"] do
+      render_click(roster, "update-hp", %{"id" => to_string(player.id), "update" => delta})
+      render_click(detail, "update-hp", %{"value" => delta})
+    end
+
+    assert has_element?(roster, ".hp", "12 / 12")
+    assert has_element?(detail, ".hp", "12 / 12")
+    assert Character.get(player.id) == player
+  end
+
+  @tag priority: :p1
+  test "an edit validates the submitted values and keeps the original session and HP", %{
+    conn: conn
+  } do
+    session = session_fixture()
+    player = character_fixture(session, %{character_current_hp: 4})
+    path = "/party-tracker/session/#{session.id}/character"
+    {:ok, editor, _} = live(conn, "#{path}/edit/#{player.id}")
+
+    fields =
+      character_attrs(session)
+      |> Map.delete(:session_id)
+      |> Map.new(fn {key, value} -> {to_string(key), to_string(value)} end)
+
+    # The form was valid at mount. An invalid submit must not rely on that state.
+    invalid = Map.put(fields, "character_max_hp", "")
+
+    assert render_submit(editor, "edit_character_form", %{"character_form" => invalid}) =~
+             "Must fill out all fields"
+
+    assert Character.get(player.id) == player
+
+    edited =
+      Map.merge(fields, %{
+        "character_name" => "Fox",
+        "session_id" => session_fixture().id,
+        "character_current_hp" => "12"
+      })
+
+    render_submit(editor, "edit_character_form", %{"character_form" => edited})
+    assert_redirect(editor, "#{path}/#{player.id}")
+    saved = Character.get(player.id)
+    assert saved.character_name == "Fox"
+    assert saved.session_id == session.id
+    assert saved.character_current_hp == 4
+  end
+end

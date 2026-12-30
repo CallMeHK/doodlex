@@ -6,6 +6,7 @@ defmodule DoodlexWeb.UserSettingsLiveTest do
   import Doodlex.AccountsFixtures
 
   describe "Settings page" do
+    @tag priority: :p2
     test "renders settings page", %{conn: conn} do
       {:ok, _lv, html} =
         conn
@@ -16,6 +17,7 @@ defmodule DoodlexWeb.UserSettingsLiveTest do
       assert html =~ "Change Password"
     end
 
+    @tag priority: :p0
     test "redirects if user is not logged in", %{conn: conn} do
       assert {:error, redirect} = live(conn, ~p"/users/settings")
 
@@ -32,6 +34,7 @@ defmodule DoodlexWeb.UserSettingsLiveTest do
       %{conn: log_in_user(conn, user), user: user, password: password}
     end
 
+    @tag priority: :p1
     test "updates the user email", %{conn: conn, password: password, user: user} do
       new_email = unique_user_email()
 
@@ -49,6 +52,7 @@ defmodule DoodlexWeb.UserSettingsLiveTest do
       assert Accounts.get_user_by_email(user.email)
     end
 
+    @tag priority: :p3
     test "renders errors with invalid data (phx-change)", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/settings")
 
@@ -65,6 +69,7 @@ defmodule DoodlexWeb.UserSettingsLiveTest do
       assert result =~ "must have the @ sign and no spaces"
     end
 
+    @tag priority: :p2
     test "renders errors with invalid data (phx-submit)", %{conn: conn, user: user} do
       {:ok, lv, _html} = live(conn, ~p"/users/settings")
 
@@ -89,6 +94,7 @@ defmodule DoodlexWeb.UserSettingsLiveTest do
       %{conn: log_in_user(conn, user), user: user, password: password}
     end
 
+    @tag priority: :p1
     test "updates the user password", %{conn: conn, user: user, password: password} do
       new_password = valid_user_password()
 
@@ -118,6 +124,7 @@ defmodule DoodlexWeb.UserSettingsLiveTest do
       assert Accounts.get_user_by_email_and_password(user.email, new_password)
     end
 
+    @tag priority: :p3
     test "renders errors with invalid data (phx-change)", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/settings")
 
@@ -137,6 +144,7 @@ defmodule DoodlexWeb.UserSettingsLiveTest do
       assert result =~ "does not match password"
     end
 
+    @tag priority: :p2
     test "renders errors with invalid data (phx-submit)", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/settings")
 
@@ -171,6 +179,7 @@ defmodule DoodlexWeb.UserSettingsLiveTest do
       %{conn: log_in_user(conn, user), token: token, email: email, user: user}
     end
 
+    @tag priority: :p1
     test "updates the user email once", %{conn: conn, user: user, token: token, email: email} do
       {:error, redirect} = live(conn, ~p"/users/settings/confirm_email/#{token}")
 
@@ -189,6 +198,7 @@ defmodule DoodlexWeb.UserSettingsLiveTest do
       assert message == "Email change link is invalid or it has expired."
     end
 
+    @tag priority: :p1
     test "does not update email with invalid token", %{conn: conn, user: user} do
       {:error, redirect} = live(conn, ~p"/users/settings/confirm_email/oops")
       assert {:live_redirect, %{to: path, flash: flash}} = redirect
@@ -198,6 +208,7 @@ defmodule DoodlexWeb.UserSettingsLiveTest do
       assert Accounts.get_user_by_email(user.email)
     end
 
+    @tag priority: :p0
     test "redirects if user is not logged in", %{token: token} do
       conn = build_conn()
       {:error, redirect} = live(conn, ~p"/users/settings/confirm_email/#{token}")

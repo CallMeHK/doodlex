@@ -8,14 +8,16 @@ defmodule DoodlexWeb.UserForgotPasswordLiveTest do
   alias Doodlex.Repo
 
   describe "Forgot password page" do
+    @tag priority: :p2
     test "renders email page", %{conn: conn} do
       {:ok, lv, html} = live(conn, ~p"/users/reset_password")
 
       assert html =~ "Forgot your password?"
-      assert has_element?(lv, ~s|a[href="#{~p"/users/register"}"]|, "Register")
+      refute has_element?(lv, ~s|a[href="/users/register"]|)
       assert has_element?(lv, ~s|a[href="#{~p"/users/log_in"}"]|, "Log in")
     end
 
+    @tag priority: :p3
     test "redirects if already logged in", %{conn: conn} do
       result =
         conn
@@ -32,6 +34,7 @@ defmodule DoodlexWeb.UserForgotPasswordLiveTest do
       %{user: user_fixture()}
     end
 
+    @tag priority: :p1
     test "sends a new reset password token", %{conn: conn, user: user} do
       {:ok, lv, _html} = live(conn, ~p"/users/reset_password")
 
@@ -47,6 +50,7 @@ defmodule DoodlexWeb.UserForgotPasswordLiveTest do
                "reset_password"
     end
 
+    @tag priority: :p1
     test "does not send reset password token if email is invalid", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/reset_password")
 

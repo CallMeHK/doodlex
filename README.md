@@ -44,22 +44,60 @@ The [deployment guide](docs/deployment.md) covers the verified launch chain, mig
 
 ### Deploy from this workstation
 
-After committing and pushing the reviewed changes to `master`, run `./deploy` from the project root. It deploys the pushed commit over `ssh doodlex`. Uncommitted edits stay local. The [deployment guide](docs/deployment.md#one-command-deployment) explains the backup, build, PM2 restart and checks.
+Run the [local checks](#verification) before pushing. After committing and pushing the reviewed changes to `master`, run `./deploy` from the project root. Use `./deploy --smoke` to include the [production browser checks](#production-browser-checks) after restart. Both deploy the pushed commit over `ssh doodlex`. Uncommitted edits stay local. The [deployment guide](docs/deployment.md#one-command-deployment) explains the backup, build, PM2 restart and checks.
 
 Open [the local health page](http://localhost:4000/health) to see website and database status. The production page uses the same path. It renders HTML with a fresh UTC timestamp and a **Check again** link.
 
 ## Verification
 
-`mix test` creates and migrates `doodlex_test.db` and uses Ecto SQL Sandbox. Tests cover accounts, authentication, home and error rendering. There are no committed tracker tests. Use `mix phx.routes` for the active routes and `mix format --check-formatted` for formatting.
+Run **`mise exec -- ./check`** from the project root on this workstation. With Elixir, Erlang, Node and npm already on PATH, use `./check`. The [script](check) runs ExUnit, builds the browser assets and runs headless Chromium. It exits on failure. Only the explicit `prod` mode contacts the live site. No GitHub Actions setup is required.
 
-### Baseline on 2026-12-30
+For a new checkout, install the Mix dependencies and asset tools above, then install the test-only dependencies with Node 20+ and npm. Repeat after changing the Playwright version.
 
-Checked a disposable copy of `5611f9b` with the local toolchain and router edits, using cached dependencies and asset tools.
+```sh
+npm --prefix test/browser ci
+npm --prefix test/browser run install-browser
+```
 
-| Check | Result |
+| To check | Command |
 | --- | --- |
-| `mix test --max-cases 1 --seed 0` | 125 passed, 8 failed. Six registration tests and two navigation tests expect the disabled `/users/register` route. |
-| `mix test` | 30 failures in this run, including 22 SQLite `Database busy` errors. Use the serial command above to isolate contention. |
-| `mix assets.build` | Built app.js, app.css and utilities.css. |
-| `mix format --check-formatted` | Existing formatting differences across the project. |
-| Temporary LiveView smoke test | Résumé and tracker landing page loaded. Two connected views exchanged HP changes in both directions. SQLite reflected 12 → 7 → 12, including the upper clamp. This test ran only in the disposable copy. |
+| Critical and main workflows locally | `./check p0 p1` |
+| One priority locally | `./check p2` |
+| All Elixir tests | `mix test` |
+| Critical Elixir tests | `mix test --only priority:p0` |
+| Session and character logic | `mix test test/doodlex/party_tracker_test.exs` |
+| Tracker access and LiveView events | `mix test test/doodlex_web/live/party_tracker_test.exs` |
+| Chromium only, after building assets | `npm --prefix test/browser test` |
+| Two-tab synchronization only | `npm --prefix test/browser test -- -g "hit points"` |
+
+ExUnit uses Ecto SQL Sandbox and `doodlex_test.db`. Keep tests that write to SQLite serial. To reproduce a failure, use the test seed printed by ExUnit, for example `mix test --seed 42 --max-cases 1`.
+
+[Local Playwright](test/browser/playwright.config.js) starts a separate [test server](test/browser/server.exs) on `127.0.0.1:4002` with a fresh in-memory SQLite database. Keep that port free. It runs migrations and creates test fixtures. The [local workflows](test/browser/site.spec.js) cover alias lookup, real-time HP updates across tabs, reload persistence, GM login and campaign edits, logout, guest character management, cancellation and responsive images. The [public checks](test/browser/public.spec.js) also run locally.
+
+Failed local browser tests retain a trace under `test/browser/test-results/`. From `test/browser`, open one with `npx playwright show-trace <path-to-trace.zip>`. Keep these traces private.
+
+### Test priorities
+
+Give each test one priority based on the impact of a regression. Use `@tag priority: :p1` above an ExUnit test or `{ tag: '@p1' }` in Playwright. Combine any levels with spaces, for example `./check p1 p3`. Run the full suite before deployment.
+
+| Priority | What a failure puts at risk |
+| --- | --- |
+| P0 | Site availability, access controls, or integrity of shared data |
+| P1 | Main workflows such as joining a campaign, character management and password recovery |
+| P2 | Supporting behavior, validation and recovery from stale links or bad input |
+| P3 | Secondary interactions, cancellation and user feedback |
+| P4 | Low-impact details such as banner breakpoints or legacy response text |
+
+### Production browser checks
+
+Set `DOODLEX_URL` to the public HTTPS origin or put it on one line in the ignored `.local-ops/site-url`. The environment variable takes precedence. Run from the workstation with the browser dependencies installed.
+
+| Command | Effect |
+| --- | --- |
+| `./check prod --list` | Preview the selected tests offline |
+| `./check prod` | Check the current live site without deploying |
+| `./deploy --smoke` | Deploy, verify the health page, then run the same browser checks |
+
+The [production configuration](test/browser/production.config.js) runs only P0 or P1 cases explicitly tagged `@prod` in `public.spec.js`. It checks the uncached health page and database status, navigation to the tracker and résumé, LiveView connections, guest redirects, and fingerprinted CSS and JS on both layouts. It uses anonymous browser contexts, with no login, form submissions, campaign links, test fixtures or Mix startup. Workflows that modify data stay local regardless of priority.
+
+Both modes serve Pico CSS from pinned test packages, so the checks skip CDN availability. Production traces are disabled. The checks exercise public HTTPS and WebSockets. Review PM2, migrations and the deployed SHA separately in the [deployment guide](docs/deployment.md#one-command-deployment).

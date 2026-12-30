@@ -2,11 +2,21 @@
 # Run from the workstation after pushing master. Only committed code is deployed.
 set -eu
 cd "$(dirname "$0")"
-[ "$#" -eq 0 ] || { echo "Usage: ./deploy" >&2; exit 2; }
+smoke=false
+if [ "$#" -eq 1 ] && [ "$1" = --smoke ]; then
+  smoke=true
+elif [ "$#" -ne 0 ]; then
+  echo "Usage: ./deploy [--smoke]" >&2
+  exit 2
+fi
 target=$(git rev-parse --verify HEAD)
 site=${DOODLEX_URL:-}
 if [ -z "$site" ] && [ -f .local-ops/site-url ]; then
   site=$(cat .local-ops/site-url)
+fi
+if [ "$smoke" = true ]; then
+  # Validate the origin and test selection before touching the droplet.
+  DOODLEX_URL="$site" ./check prod --list >/dev/null
 fi
 if ! git diff --quiet HEAD --; then
   echo "Local edits are excluded. Deploying committed HEAD only." >&2
@@ -127,4 +137,11 @@ if [ -n "$site" ]; then
   echo "Verified $url"
 else
   echo "Set DOODLEX_URL to include a public HTTPS check."
+fi
+
+if [ "$smoke" = true ]; then
+  if ! DOODLEX_URL="$site" ./check prod; then
+    echo "Deployment completed, but production browser checks failed. No rollback was attempted." >&2
+    exit 1
+  fi
 fi

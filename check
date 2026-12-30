@@ -1,0 +1,43 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+
+usage() {
+  echo "Usage: ./check [p0 p1 ... p4] | ./check prod [--list]" >&2
+  exit 2
+}
+
+playwright=test/browser/node_modules/.bin/playwright
+if [ ! -x "$playwright" ]; then
+  echo "Run npm --prefix test/browser ci and npm --prefix test/browser run install-browser first." >&2
+  exit 1
+fi
+
+# Production has its own file allowlist and no Mix, fixtures or local web server.
+if [ "${1:-}" = prod ]; then
+  shift
+  if [ "$#" -gt 0 ]; then
+    [ "$#" -eq 1 ] && [ "$1" = --list ] || usage
+  fi
+  exec "$playwright" test -c test/browser/production.config.js "$@"
+fi
+
+# Replace each priority with its ExUnit filter and collect the browser levels.
+levels=
+for priority do
+  case "$priority" in
+    p[0-4]) levels="$levels${priority#p}" ;;
+    *) usage ;;
+  esac
+  shift
+  set -- "$@" --only "priority:$priority"
+done
+
+export MIX_ENV=test
+mix test "$@"
+mix assets.build
+set --
+if [ -n "$levels" ]; then
+  set -- --grep "@p[$levels]\b"
+fi
+exec "$playwright" test -c test/browser/playwright.config.js "$@"

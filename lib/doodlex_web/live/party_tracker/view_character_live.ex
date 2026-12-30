@@ -92,22 +92,17 @@ defmodule DoodlexWeb.PartyTracker.ViewCharacterLive do
         </dialog>
       </main>
       </div>
-    <!-- Current temperature: <%= if @not_found, do: "Cant find character!", else: "Found character " <> @character[:character_name] %> -->
     """
   end
 
-  def mount(%{"id" => id, "session_id" => maybe_session_id}, _session, socket) do
-    DoodlexWeb.Endpoint.subscribe("character:#{id}")
-    maybe_character = Character.get(String.to_integer(id)) |> IO.inspect
-    case maybe_character do
-      %Character{session_id: session_id} = character ->
-        if session_id == maybe_session_id do
-          {:ok, assign(socket, character: Map.from_struct(character), not_found: false )}
-        else
-          {:ok, redirect(socket, to: "/party-tracker")}
-        end
-      nil ->
-        {:ok, assign(socket, not_found: true, character: nil)}
+  def mount(%{"id" => id, "session_id" => session_id}, _session, socket) do
+    case Character.get(id) do
+      %Character{session_id: ^session_id} = character ->
+        DoodlexWeb.Endpoint.subscribe("character:#{character.id}")
+        {:ok, assign(socket, character: Map.from_struct(character))}
+
+      _ ->
+        {:ok, redirect(socket, to: "/party-tracker")}
     end
   end
 
@@ -121,15 +116,18 @@ defmodule DoodlexWeb.PartyTracker.ViewCharacterLive do
     end
   end
 
-  def handle_event("update-hp", %{"value" => value_str} = params, socket) do
-    value = String.to_integer(value_str)
-    character = socket.assigns.character
-    {:ok, %{character_current_hp: character_current_hp, id: id}} = Character.update_hp(character.id, value)
-    DoodlexWeb.Endpoint.broadcast_from(self(), "character:#{Integer.to_string(character.id)}", "update-character", %{character_current_hp: character_current_hp, id: id})
-    {:noreply, 
-      socket
-      |> assign(character: Map.merge(socket.assigns.character, %{character_current_hp: character_current_hp}))
-    }
+  def handle_event("update-hp", %{"value" => value}, socket) when is_binary(value) do
+    %{id: id, session_id: session_id} = socket.assigns.character
+
+    with {change, ""} <- Integer.parse(value),
+         {:ok, character} <- Character.update_hp(id, change) do
+      payload = %{id: id, character_current_hp: character.character_current_hp}
+      DoodlexWeb.Endpoint.broadcast_from(self(), "character:#{id}", "update-character", payload)
+      {:noreply, update(socket, :character, &Map.merge(&1, payload))}
+    else
+      {:error, _} -> {:noreply, redirect(socket, to: "/party-tracker/session/#{session_id}")}
+      _ -> {:noreply, socket}
+    end
   end
 
   def handle_info(%{event: "update-character", payload: payload}, socket) do

@@ -94,8 +94,8 @@ defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
             id: id, name: name, description: description, alias: alias
           }))
         }
-      _ -> 
-        {:noreply, redirect(socket, to: "/party-tracker")}
+      _ ->
+        {:ok, redirect(socket, to: "/party-tracker")}
     end
   end
 
