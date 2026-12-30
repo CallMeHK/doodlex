@@ -33,6 +33,16 @@ for priority do
   set -- "$@" --only "priority:$priority"
 done
 
+run_deploy_tests() {
+  set --
+  case "$levels" in *0*) set -- "$@" -k test_p0_ ;; esac
+  case "$levels" in *1*) set -- "$@" -k test_p1_ ;; esac
+  if [ -z "$levels" ] || [ "$#" -gt 0 ]; then
+    python3 -B -m unittest discover -s ops "$@"
+  fi
+}
+run_deploy_tests
+
 export MIX_ENV=test
 mix test "$@"
 mix assets.build

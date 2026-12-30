@@ -11,8 +11,7 @@ defmodule Doodlex.Application do
       DoodlexWeb.Telemetry,
       Doodlex.Repo,
       {Ecto.Migrator,
-        repos: Application.fetch_env!(:doodlex, :ecto_repos),
-        skip: skip_migrations?()},
+       repos: Application.fetch_env!(:doodlex, :ecto_repos), skip: skip_migrations?()},
       {DNSCluster, query: Application.get_env(:doodlex, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Doodlex.PubSub},
       # Start the Finch HTTP client for sending emails
@@ -38,7 +37,7 @@ defmodule Doodlex.Application do
   end
 
   defp skip_migrations?() do
-    # By default, sqlite migrations are run when using a release
+    # Releases migrate explicitly with bin/migrate before activation.
     System.get_env("RELEASE_NAME") != nil
   end
 end

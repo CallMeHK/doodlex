@@ -17,7 +17,7 @@ Trace a real request, event, or release step far enough to identify who is affec
 - **Phoenix and LiveView** — Follow router pipelines, connected mounts and server event handlers. Loading a user allows guests. Session administration is for superusers. Guests with a shared link can manage that roster. Check character/session pairs at the write and verify malformed or deleted IDs recover.
 - **Tracker** — Trace HP clamping, persistence and updates in both the initiating tab and subscribed peers. Check edit forms preserve the session and current HP, and ambiguous aliases cannot select another campaign.
 - **Accounts** — Public registration is disabled. Check login, protected routes, token invalidation, recovery and private data in logs.
-- **Deployment** — One small droplet runs PM2 and Mix with SQLite in the checkout. Boot can run migrations. Protect live data, sidecars, secrets, backups and the scoped asset digest. Check runtime compatibility, both Tailwind profiles, LiveView connectivity and the uncached HTML health page.
+- **Deployment** — Local Podman builds a native release for one systemd droplet. SQLite lives outside releases. Check explicit migration handling and same-schema rollback. Protect live data, sidecars, secrets, backups and the scoped asset digest. Check runtime compatibility, both Tailwind profiles, LiveView connectivity and the uncached HTML health page.
 - **Verification** — Check tests for the changed behavior. Production browser checks must stay anonymous and read-only. Test fixtures, submissions and campaign writes belong in local tests.
 
 ## Decide by impact

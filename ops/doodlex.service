@@ -1,0 +1,26 @@
+[Unit]
+Description=Doodlex Phoenix release
+After=network.target
+
+[Service]
+User=doodlex
+Group=doodlex
+WorkingDirectory=/opt/doodlex/current
+EnvironmentFile=/etc/doodlex/environment
+Environment=DATABASE_PATH=/var/lib/doodlex/doodlex.db RELEASE_TMP=/run/doodlex RELEASE_DISTRIBUTION=none
+RuntimeDirectory=doodlex
+StateDirectory=doodlex
+StateDirectoryMode=0700
+UMask=0077
+ExecStartPre=/usr/bin/test -s /var/lib/doodlex/doodlex.db
+ExecStart=/opt/doodlex/current/bin/server
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=45
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

@@ -1,159 +1,75 @@
 #!/bin/sh
-# Run from the workstation after pushing master. Only committed code is deployed.
 set -eu
 cd "$(dirname "$0")"
 smoke=false
-if [ "$#" -eq 1 ] && [ "$1" = --smoke ]; then
-  smoke=true
-elif [ "$#" -ne 0 ]; then
-  echo "Usage: ./deploy [--smoke]" >&2
-  exit 2
-fi
-target=$(git rev-parse --verify HEAD)
-version=$(git show "$target:VERSION")
-trailer=$(git log -1 --format='%(trailers:key=SemVer,valueonly)' "$target")
-if [ "$version" != "$trailer" ] || ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-  echo "Committed VERSION must match the release SemVer trailer." >&2
-  exit 1
-fi
-site=${DOODLEX_URL:-}
-if [ -z "$site" ] && [ -f .local-ops/site-url ]; then
-  site=$(cat .local-ops/site-url)
-fi
-if [ "$smoke" = true ]; then
-  # Validate the origin and test selection before touching the droplet.
-  DOODLEX_URL="$site" ./check prod --list >/dev/null
-fi
-if ! git diff --quiet HEAD --; then
-  echo "Local edits are excluded. Deploying committed HEAD only." >&2
-fi
+rollback=false
+if [ "${1:-}" = --rollback ]; then rollback=true; shift; fi
+if [ "${1:-}" = --smoke ]; then smoke=true; shift; fi
+[ "$#" -eq 0 ] || { echo "Usage: ./deploy [--rollback] [--smoke]" >&2; exit 2; }
 
-echo "Checking GitHub master and droplet for $version ($target)"
-ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ClearAllForwardings=yes \
-  -o ConnectTimeout=10 doodlex "sh -s -- $target" <<'REMOTE'
-set -eu
+remote() {
+  ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ClearAllForwardings=yes \
+    -o ConnectTimeout=10 doodlex "$@"
+}
 fail() { echo "$*" >&2; exit 1; }
-target=$1
-cd "$HOME/dev/doodlex"
-exec 9>.git/doodlex-deploy.lock
-flock -n 9 || fail "Another deployment is running."
-[ "$(git branch --show-current)" = master ] || fail "Server branch is not master."
-[ -z "$(git status --porcelain)" ] || fail "Server checkout has local changes."
-old=$(git rev-parse HEAD)
-git fetch origin master
-[ "$(git rev-parse FETCH_HEAD)" = "$target" ] || fail "Push the intended commit to master first."
-git merge-base --is-ancestor "$old" "$target" || fail "Cannot fast-forward the server."
-git diff --quiet "$old" "$target" -- .tool-versions || fail "Review the runtime upgrade separately."
+site=${DOODLEX_URL:-}
+if [ -z "$site" ] && [ -f .local-ops/site-url ]; then site=$(cat .local-ops/site-url); fi
+if "$smoke"; then DOODLEX_URL="$site" ./check prod --list >/dev/null; fi
 
-# Use the running daemon's Node installation, even over noninteractive SSH.
-export PM2_HOME="$HOME/.pm2"
-node=$(readlink "/proc/$(cat "$PM2_HOME/pm2.pid")/exe")
-export PATH="${node%/*}:$HOME/.asdf/shims:$HOME/.asdf/bin:$PATH"
-for tool in pm2 mix curl python3; do command -v "$tool" >/dev/null || fail "Missing $tool"; done
-beam=$(pgrep -P "$(cat "$PM2_HOME/pids/prod-start-0.pid")" -x beam.smp)
-[ "$(readlink "/proc/$beam/cwd")" = "$PWD" ] || fail "Unexpected running application."
-readlink /proc/"$beam"/fd/* | grep -Fxq "$PWD/doodlex.db" || fail "Unexpected live database."
-[ -f doodlex.db ] && [ -s .secret ] || fail "Missing database or secret."
-[ -z "${RELEASE_NAME+x}${DATABASE_PATH+x}" ] || fail "Unexpected release or database override."
+work=$(mktemp -d)
+upload=
+cleanup() {
+  rm -rf "$work"
+  if [ -n "$upload" ]; then remote "rm -f -- $upload" || echo "Check $upload" >&2; fi
+}
+trap cleanup EXIT
+old=$(remote 'basename "$(readlink -e /opt/doodlex/current)"')
+[ "${#old}" -eq 40 ] && echo "$old" | grep -Eq '^[0-9a-f]{40}$' || fail "No active systemd release."
+target=$(git rev-parse --verify HEAD)
+git diff --quiet "$target" -- deploy ops || fail "Commit deployment tooling before running."
+git show "$target:ops/activate.py" > "$work/activate.py"
 
-# SQLite's backup API includes committed WAL data. Test the restore in memory.
-umask 077
-backup="$HOME/backups/doodlex/$(date -u +%Y%m%dT%H%M%SZ)-$old"
-mkdir -p "$HOME/backups/doodlex"
-mkdir "$backup"
-python3 - "$backup/doodlex.db" <<'PY'
-import sqlite3, sys
-source = sqlite3.connect("file:doodlex.db?mode=ro", uri=True)
-snapshot = sqlite3.connect(sys.argv[1])
-source.backup(snapshot)
-source.close()
-snapshot.close()
-restored = sqlite3.connect(":memory:")
-sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True).backup(restored)
-if restored.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-    sys.exit("Backup failed integrity check")
-if not restored.execute("SELECT version FROM schema_migrations LIMIT 1").fetchone():
-    sys.exit("Backup has no migrations")
-PY
-cp priv/static/cache_manifest.json "$backup/"
-echo "Verified recovery copy at $backup"
+check_master() {
+  tip=$(git ls-remote --exit-code https://github.com/CallMeHK/doodlex.git refs/heads/master)
+  [ "${tip%%[[:space:]]*}" = "$target" ] || fail "Push the intended commit to master first."
+}
 
-# Keep the existing VM running during the build. Startup applies pending migrations.
-git merge --ff-only "$target"
-version=$(cat VERSION)
-export MIX_ENV=prod
-SECRET_KEY_BASE=$(awk 'NF && !/^[[:space:]]*#/ {n++; if (NF != 1) exit 1; key=$1} END {if (n != 1) exit 1; print key}' .secret)
-[ -n "$SECRET_KEY_BASE" ] || fail "Missing production key."
-export SECRET_KEY_BASE
-if ! git diff --quiet "$old" "$target" -- mix.exs mix.lock; then
-  mix deps.get --only prod </dev/null
-fi
-mix compile </dev/null
-# Refresh the OTP application resource even on a version-only release.
-mix compile.app --force </dev/null
-mix assets.setup </dev/null
-mix tailwind default --minify </dev/null
-mix tailwind admin --minify </dev/null
-mix esbuild default --minify </dev/null
-unset SECRET_KEY_BASE
-python3 - <<'PY'
-import gzip, json, pathlib, shutil, subprocess, sys, tempfile
-root = pathlib.Path("priv/static")
-bundles = ("assets/app.js", "assets/app.css", "assets/utilities.css")
-# Phoenix reads every input into memory. Exclude unrelated files on the host.
-with tempfile.TemporaryDirectory() as stage:
-    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "priv/static"])
-    inputs = [pathlib.Path(p) for p in tracked.decode().split("\0") if p]
-    for source in inputs + [root / name for name in bundles]:
-        dest = pathlib.Path(stage) / source.relative_to(root)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, dest)
-    subprocess.run(["mix", "phx.digest", stage, "-o", str(root)], check=True)
-
-# Some compressed copies are tracked. Preserve their bytes across gzip versions.
-changed = subprocess.check_output(["git", "diff", "--name-only", "-z", "--", "priv/static/*.gz"])
-for name in changed.decode().split("\0"):
-    if name:
-        original = subprocess.check_output(["git", "show", "HEAD:" + name])
-        path = pathlib.Path(name)
-        if gzip.decompress(original) == gzip.decompress(path.read_bytes()):
-            path.write_bytes(original)
-manifest = json.loads((root / "cache_manifest.json").read_text())["latest"]
-for name in bundles:
-    if not (root / manifest[name]).is_file():
-        sys.exit("Missing digested asset " + name)
-PY
-git diff --quiet HEAD -- || fail "Build changed tracked files. Inspect before restarting."
-
-pm2 restart prod_start </dev/null
-for attempt in $(seq 1 45); do
-  if ! kill -0 "$beam" 2>/dev/null &&
-     html=$(curl -fs --max-time 3 http://127.0.0.1:4000/health) &&
-     printf '%s' "$html" | grep -q '<h1>All systems operational</h1>' &&
-     printf '%s' "$html" | grep -Fq "<dd id=\"app-version\">$version</dd>"; then
-    echo "Healthy on droplet at $version ($(git rev-parse HEAD))"
-    exit 0
+if "$rollback"; then
+  result=$(remote "python3 - $old rollback" < "$work/activate.py")
+else
+  version=$(git show "$target:VERSION")
+  trailer=$(git log -1 --format='%(trailers:key=SemVer,valueonly)' "$target")
+  case "$version" in *[!0-9.]*) fail "Invalid VERSION." ;; esac
+  [ "$version" = "$trailer" ] && echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
+    fail "Committed VERSION must match the release SemVer trailer."
+  git merge-base --is-ancestor "$old" "$target" || fail "Not a fast-forward from $old."
+  check_master
+  if [ "$old" != "$target" ]; then
+    ./ops/build "$target" "$work/release.tar.gz"
+    digest=$(sha256sum "$work/release.tar.gz")
+    upload=$(remote 'mktemp /opt/doodlex/upload.XXXXXXXXXX')
+    if [ "${#upload}" -ne 30 ] || ! echo "$upload" | grep -Eq '^/opt/doodlex/upload\.[[:alnum:]]{10}$'; then upload=; fail "Invalid upload path."; fi
+    remote "cat > $upload" < "$work/release.tar.gz"
+    check_master
+    result=$(remote "python3 - $old $target $version $upload ${digest%% *}" < "$work/activate.py")
+  else
+    result=$(remote "python3 - $old verify" < "$work/activate.py")
   fi
-  sleep 1
-done
-fail "Health check failed. Inspect PM2 logs and recovery copy $backup before rollback."
-REMOTE
-
+fi
+echo "$result"
+if ! "$rollback"; then
+  [ "$result" = "Healthy $target $version" ] || fail "Unexpected active release."
+fi
+version=$(echo "$result" | awk '/^Healthy / {print $3}')
+[ -n "$version" ] || fail "No release confirmation."
 if [ -n "$site" ]; then
   url="${site%/}/health"
   page=$(curl --proto '=https' -fsS --max-time 15 "$url")
-  printf '%s' "$page" | grep -q '<h1>All systems operational</h1>' ||
-    { echo "Unexpected health page at $url" >&2; exit 1; }
-  printf '%s' "$page" | grep -Fq "<dd id=\"app-version\">$version</dd>" ||
-    { echo "Expected release $version at $url" >&2; exit 1; }
+  printf '%s' "$page" | grep -q '<h1>All systems operational</h1>' || fail "Unexpected health page at $url"
+  printf '%s' "$page" | grep -Fq "<dd id=\"app-version\">$version</dd>" || fail "Expected $version at $url"
   echo "Verified $url at $version"
-else
-  echo "Set DOODLEX_URL to include a public HTTPS check."
 fi
-
-if [ "$smoke" = true ]; then
-  if ! DOODLEX_URL="$site" DOODLEX_EXPECTED_VERSION="$version" ./check prod; then
-    echo "Deployment completed, but production browser checks failed. No rollback was attempted." >&2
-    exit 1
-  fi
+if "$smoke"; then
+  DOODLEX_URL="$site" DOODLEX_EXPECTED_VERSION="$version" ./check prod ||
+    fail "Browser checks failed. Inspect before using ./deploy --rollback --smoke."
 fi

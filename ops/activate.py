@@ -1,0 +1,181 @@
+"""Run over SSH as root on the single systemd droplet."""
+from contextlib import closing
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import urlopen
+from urllib.error import URLError
+
+ROOT = Path("/opt/doodlex")
+RELEASES = ROOT / "releases"
+CURRENT = ROOT / "current"
+PREVIOUS = ROOT / "previous"
+DB = Path("/var/lib/doodlex/doodlex.db")
+BACKUPS = Path("/var/backups/doodlex")
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def snapshot(source, destination):
+    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db, \
+            closing(sqlite3.connect(destination)) as copy:
+        db.backup(copy)
+        require(copy.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "Corrupt snapshot")
+        versions = {row[0] for row in copy.execute("SELECT version FROM schema_migrations")}
+        require(versions, "Missing schema history")
+        return versions
+
+
+def backup(old, stopped=False):
+    BACKUPS.mkdir(mode=0o700, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime()) + old.name + "-", dir=BACKUPS))
+    if stopped:
+        # Keep root-owned SQLite sidecars out of the service's state directory.
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            source = Path(tmp) / DB.name
+            for suffix in ("", "-wal", "-journal"):
+                path = DB.with_name(DB.name + suffix)
+                if path.exists():
+                    shutil.copyfile(path, source.with_name(path.name))
+            versions = snapshot(source, directory / "doodlex.db")
+    else:
+        versions = snapshot(DB, directory / "doodlex.db")
+    print("Verified backup", directory, file=sys.stderr, flush=True)
+    return versions
+
+
+def version(path):
+    value = (path / "VERSION").read_text().strip()
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value), "Invalid release version")
+    return value
+
+
+def migrations(path):
+    priv = path / "lib" / ("doodlex-" + version(path)) / "priv"
+    static = priv / "static"
+    manifest = json.loads((static / "cache_manifest.json").read_text())["latest"]
+    for asset in ["assets/app.js", "assets/app.css", "assets/utilities.css", *manifest]:
+        require((static / manifest[asset]).is_file(), "Missing asset " + asset)
+    return {int(p.name.split("_")[0]) for p in (priv / "repo/migrations").glob("*.exs")}
+
+
+def unpack(sha, ver, archive, digest):
+    require(re.fullmatch("[0-9a-f]{40}", sha), "Invalid commit")
+    require(hashlib.sha256(archive.read_bytes()).hexdigest() == digest, "Bad upload")
+    target = RELEASES / sha
+    if target.exists():
+        require(version(target) == ver, "Release mismatch")
+        return target
+    with tempfile.TemporaryDirectory(dir=RELEASES) as tmp:
+        stage = Path(tmp) / "release"
+        stage.mkdir()
+        subprocess.run(["tar", "--no-same-owner", "-xzf", archive, "-C", stage], check=True)
+        (stage / "VERSION").write_text(ver + "\n")
+        subprocess.run(["chgrp", "-R", "doodlex", stage], check=True)
+        subprocess.run(["chmod", "-R", "g+rX,o-rwx", stage], check=True)
+        migrations(stage)
+        stage.rename(target)
+    return target
+
+
+def switch(link, target):
+    temp = link.with_suffix(".next")
+    temp.unlink(missing_ok=True)
+    temp.symlink_to(target)
+    temp.replace(link)
+
+
+def service(action):
+    subprocess.run(["systemctl", action, "doodlex.service"], check=True)
+
+
+def healthy(path):
+    expected = f'<dd id="app-version">{version(path)}</dd>'
+    for _ in range(40):
+        try:
+            with urlopen("http://127.0.0.1:4000/health", timeout=2) as response:
+                html = response.read().decode()
+            pid = subprocess.check_output(["systemctl", "show", "-p", "MainPID", "--value", "doodlex"]).decode().strip()
+            proc = Path("/proc") / pid
+            if (expected in html and "<h1>All systems operational</h1>" in html
+                    and (proc / "exe").resolve().is_relative_to(path)
+                    and any(fd.resolve() == DB for fd in (proc / "fd").iterdir())):
+                return
+        except (URLError, OSError):
+            pass
+        time.sleep(1)
+    raise RuntimeError("Failed health, process or database check for " + path.name)
+
+
+def migrate(target):
+    subprocess.run([
+        "systemd-run", "--quiet", "--wait", "--collect", "--uid=doodlex",
+        "--property=EnvironmentFile=/etc/doodlex/environment",
+        "--property=WorkingDirectory=" + str(target),
+        "--property=PrivateTmp=yes", "--setenv=RELEASE_TMP=/tmp",
+        "--setenv=RELEASE_DISTRIBUTION=none", "--setenv=DATABASE_PATH=" + str(DB),
+        str(target / "bin/migrate")
+    ], check=True)
+
+
+def activate(old, target, rollback):
+    require(target.parent == RELEASES and target.is_dir(), "Unknown release")
+    wanted = migrations(target)
+    if old == target:
+        healthy(old)
+        return
+    applied = backup(old)
+    require(applied == migrations(old), "Unexpected live schema, inspect before switching")
+    compatible = applied == wanted if rollback else applied <= wanted
+    require(compatible, "Incompatible migration history")
+    service("stop")
+    try:
+        if applied != wanted:
+            # Capture every final write after the listener has drained.
+            require(backup(old, stopped=True) == applied, "Schema changed during shutdown")
+            migrate(target)
+        switch(CURRENT, target)
+        service("start")
+        healthy(target)
+        switch(PREVIOUS, old)
+    except Exception:
+        service("stop")
+        if applied != wanted:
+            print("Migration attempted. Inspect schema and backup before manual recovery.", file=sys.stderr)
+        else:
+            switch(CURRENT, old)
+            service("start")
+            healthy(old)
+            print("Restored", old.name, file=sys.stderr)
+        raise
+
+
+def main(args):
+    with (ROOT / "deploy.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        old = CURRENT.resolve(strict=True)
+        require(old.parent == RELEASES and old.name == args[0], "Live revision changed")
+        rollback = args[1] == "rollback"
+        if args[1] == "verify":
+            target = old
+        elif rollback:
+            target = PREVIOUS.resolve(strict=True)
+        else:
+            target = unpack(args[1], args[2], Path(args[3]), args[4])
+        activate(old, target, rollback)
+        print("Healthy", target.name, version(target))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

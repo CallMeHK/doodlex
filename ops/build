@@ -1,0 +1,27 @@
+#!/bin/sh
+# Build only a Git snapshot. Never send local databases or secrets to Podman.
+set -eu
+cd "$(dirname "$0")/.."
+sha=$(git rev-parse --verify "$1^{commit}")
+out=$2
+work=$(mktemp -d)
+container=
+pod() {
+  if [ "${DOODLEX_PODMAN_REMOTE:-0}" = 1 ]; then
+    podman --remote "$@"
+  else
+    podman "$@"
+  fi
+}
+cleanup() {
+  if [ -n "$container" ]; then pod rm "$container" >/dev/null; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+mkdir "$work/src"
+git archive "$sha" -- mix.exs mix.lock VERSION config lib assets priv rel > "$work/source.tar"
+tar xf "$work/source.tar" -C "$work/src"
+cp ops/Containerfile ops/test-release "$work/src/"
+pod build --layers --platform linux/amd64 -t "localhost/doodlex:$sha" "$work/src"
+container=$(pod create "localhost/doodlex:$sha" /bin/true)
+pod cp "$container:/release.tar.gz" "$out"

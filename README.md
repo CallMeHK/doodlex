@@ -34,13 +34,13 @@ To try the tracker with demo data, enter `test_alias` for a five-character roste
 | Runtime and build settings | [config](config), [Mix aliases](mix.exs), [lockfile](mix.lock) |
 | Browser assets | [assets](assets), [static files](priv/static), [résumé source](priv/static/markdown/resume.md) |
 | Tests and fixtures | [test](test), [support](test/support) |
-| Production entry point | PM2 runs the [Mix launcher](prod_start.sh) behind nginx. The [release overlays](rel/overlays/bin) are unused on the droplet. |
+| Production entry point | [systemd](ops/doodlex.service) runs the [release launcher](rel/overlays/bin/server) behind nginx. |
 
 Mix manages Tailwind and esbuild. No separate npm install is part of setup. Most files in `assets/` are vendored Heroicons. Dev watchers rebuild JS and the default Tailwind profile (`utilities.css` for the tracker). Run `mix tailwind admin` for account-page `app.css` changes or `mix assets.build` for both profiles and JS. Outputs go to `priv/static/assets/`. Some older digested files outside that directory are tracked.
 
 ## Production
 
-The [deployment guide](docs/deployment.md) covers the verified launch chain, migration behavior, asset build, checks and recovery. The 2026-12-30 inventory found a source checkout on a single DigitalOcean droplet. Its SQLite data lives inside that checkout. **Keep local setup and seed commands off production.** Check toolchain compatibility before deploying changes to `.tool-versions` or `mix.exs`.
+The [deployment guide](docs/deployment.md) covers the verified launch chain, migration behavior, asset build, checks and recovery. Local Podman builds an Ubuntu 22.04 Mix release. The single DigitalOcean droplet runs the extracted archive and keeps SQLite outside the release tree. **Keep local setup and seed commands off production.** Check toolchain compatibility before deploying changes to `.tool-versions` or `mix.exs`.
 
 ### Deploy from this workstation
 
@@ -50,7 +50,7 @@ Run `./review --install` once per clone and again when upgrading from the old re
 mise exec -- ./check && git push origin master && ./deploy --smoke
 ```
 
-Git stops a rejected push before updating the remote. The command chain stops there too. The [deployment guide](docs/deployment.md#one-command-deployment) explains the backup, build, PM2 restart and checks.
+Git stops a rejected push before updating the remote. The command chain stops there too. The [deployment guide](docs/deployment.md#one-command-deployment) explains the build, backup, systemd switch and checks. Use `./deploy --rollback --smoke` to return to the previous compatible release.
 
 Open [the local health page](http://localhost:4000/health) to see website status, database connectivity and the running application's version. The production page uses the same path. Both healthy and degraded pages show the version and a fresh UTC timestamp.
 
@@ -93,7 +93,7 @@ The [hook tests](test/review_test.exs) use local Git remotes and a stand-in revi
 
 ## Verification
 
-Run **`mise exec -- ./check`** from the project root on this workstation. With Elixir, Erlang, Node and npm already on PATH, use `./check`. The [script](check) runs ExUnit, builds the browser assets and runs headless Chromium. It exits on failure. Only the explicit `prod` mode contacts the live site. No GitHub Actions setup is required.
+Run **`mise exec -- ./check`** from the project root on this workstation. With Elixir, Erlang, Node and npm already on PATH, use `./check`. The [script](check) runs the Python 3.11+ deployment tests and ExUnit, builds the browser assets and runs headless Chromium. It exits on failure. Only the explicit `prod` mode contacts the live site. No GitHub Actions setup is required.
 
 For a new checkout, install the Mix dependencies and asset tools above, then install the test-only dependencies with Node 20+ and npm. Repeat after changing the Playwright version.
 
@@ -143,4 +143,4 @@ Set `DOODLEX_URL` to the public HTTPS origin or put it on one line in the ignore
 
 The [production configuration](test/browser/production.config.js) runs only P0 or P1 cases explicitly tagged `@prod` in `public.spec.js`. It checks the uncached health page and database status, navigation to the tracker and résumé, LiveView connections, guest redirects, and fingerprinted CSS and JS on both layouts. It uses anonymous browser contexts, with no login, form submissions, campaign links, test fixtures or Mix startup. Workflows that modify data stay local regardless of priority.
 
-Both modes serve Pico CSS from pinned test packages, so the checks skip CDN availability. Production traces are disabled. The checks exercise public HTTPS and WebSockets. Review PM2, migrations and the deployed SHA separately in the [deployment guide](docs/deployment.md#one-command-deployment).
+Both modes serve Pico CSS from pinned test packages, so the checks skip CDN availability. Production traces are disabled. The checks exercise public HTTPS and WebSockets. Review systemd, migrations and the deployed SHA separately in the [deployment guide](docs/deployment.md#one-command-deployment).

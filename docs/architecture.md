@@ -2,7 +2,7 @@
 
 ## From boot to browser
 
-[Mix](../mix.exs) starts [Doodlex.Application](../lib/doodlex/application.ex). Its one-for-one supervisor starts telemetry, the SQLite Repo, Ecto Migrator, optional DNSCluster, Phoenix PubSub, Finch and the web endpoint in that order. On the [DigitalOcean deployment](deployment.md), PM2 launches Mix and nginx terminates TLS and proxies HTTP and LiveView WebSockets to Cowboy. The application checks for pending migrations on startup.
+[Mix](../mix.exs) starts [Doodlex.Application](../lib/doodlex/application.ex). Its one-for-one supervisor starts telemetry, the SQLite Repo, Ecto Migrator, optional DNSCluster, Phoenix PubSub, Finch and the web endpoint in that order. On the [DigitalOcean deployment](deployment.md), systemd starts the bundled release as the doodlex user and nginx terminates TLS and proxies HTTP and LiveView WebSockets to Cowboy. Mix startup checks for pending migrations. Releases skip that check and the deployer runs `bin/migrate` explicitly when versions are pending.
 
 [Endpoint](../lib/doodlex_web/endpoint.ex) serves static paths from [DoodlexWeb](../lib/doodlex_web.ex), parses requests, sets up a signed cookie session and dispatches to the [router](../lib/doodlex_web/router.ex). Both HTML pipelines fetch session, flash and current user and apply CSRF protection and secure browser headers. The JSON pipeline has no routed API. [app.js](../assets/js/app.js) reads the CSRF meta tag, connects LiveSocket to `/live` and drives topbar progress. Tracker interactions are LiveView events.
 
@@ -17,7 +17,7 @@
 | Operations and demo | `/dashboard` and `/thermostat` | Superuser plug. LiveDashboard uses telemetry. ThermostatLive in `live/todos_live.ex` only increments socket state. |
 | Mail preview | `/dev/mailbox` | Compiled with dev routes enabled. |
 
-[CoreComponents](../lib/doodlex_web/components/core_components.ex) provides shared navigation, inputs and Markdown rendering. The résumé reads `priv/static/markdown/resume.md` at request time, converts with Earmark with escaping disabled and emits raw HTML. Only use trusted files. The PDF is a separate static asset. Changing Markdown does not regenerate it. The generated PageController template is outside the active home path.
+[CoreComponents](../lib/doodlex_web/components/core_components.ex) provides shared navigation, inputs and Markdown rendering. The résumé reads the application's packaged `priv/static/markdown/resume.md` at request time, converts with Earmark with escaping disabled and emits raw HTML. Only use trusted files. The PDF is a separate static asset. Changing Markdown does not regenerate it. The generated PageController template is outside the active home path.
 
 ## Party Tracker
 

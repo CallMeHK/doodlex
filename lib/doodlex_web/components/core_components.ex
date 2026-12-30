@@ -28,70 +28,71 @@ defmodule DoodlexWeb.CoreComponents do
 
   """
   attr :current_user, :string, required: false
-  attr :logo, :string, required: true # use a ~p string if its an asset
-  attr :title, :string, required: false 
+  # use a ~p string if its an asset
+  attr :logo, :string, required: true
+  attr :title, :string, required: false
   attr :href, :string, required: false
+
   def top_nav(assigns) do
     ~H"""
-      <nav class="container-fluid">
-         <ul>
-            <li>
-               <a href={assigns[:href] || "./"} class="contrast"><img src={assigns[:logo]} style="height: 22px; margin-right: 8px; margin-bottom: 5px;">
-                  <strong><%= assigns[:title] || "beer.tylergregg" %></strong>
-               </a>
-            </li>
-         </ul>
+    <nav class="container-fluid">
+      <ul>
+        <li>
+          <a href={assigns[:href] || "./"} class="contrast">
+            <img src={assigns[:logo]} style="height: 22px; margin-right: 8px; margin-bottom: 5px;" />
+            <strong><%= assigns[:title] || "beer.tylergregg" %></strong>
+          </a>
+        </li>
+      </ul>
 
-         <%= if assigns[:current_user] do %>
-         <ul id="nav-menu">
-            <li>
-               <details role="list" dir="rtl">
-                  <summary aria-haspopup="listbox" role="link" class="secondary">Menu</summary>
-                  <ul role="listbox">
-                     <li>
-                      <a href="/users/settings">Settings</a>
-                     </li>
-                     <li>
-                      <a href="/users/log_out">Log out</a>
-                     </li>
-                  </ul>
-               </details>
-            </li>
-         </ul>
-
-         <% else %>
-         <script>
-         const handler = (e) => {
-           if (e?.code === 'KeyM' && e?.ctrlKey) {
-            console.log('opening menu...')
-            document.removeEventListener("keydown", handler)
-            const menu = document.querySelector('#nav-menu')
-            menu.hidden = false
-           }
-         }
-          document.addEventListener("keydown", handler)
-         </script>
-         <ul id="nav-menu" hidden>
-            <li>
-               <details role="list" dir="rtl">
-                  <summary aria-haspopup="listbox" role="link" class="secondary">Menu</summary>
-                  <ul role="listbox">
-                     <li>
-                      <a href="/users/log_in">Log in</a>
-                     </li>
-                     <li>
-                      <a href="/users/settings">Settings</a>
-                     </li>
-                     <li>
-                      <a href="/users/log_out">Log out</a>
-                     </li>
-                  </ul>
-               </details>
-            </li>
-         </ul>
-
-         <% end %>
-      </nav>
+      <%= if assigns[:current_user] do %>
+        <ul id="nav-menu">
+          <li>
+            <details role="list" dir="rtl">
+              <summary aria-haspopup="listbox" role="link" class="secondary">Menu</summary>
+              <ul role="listbox">
+                <li>
+                  <a href="/users/settings">Settings</a>
+                </li>
+                <li>
+                  <a href="/users/log_out">Log out</a>
+                </li>
+              </ul>
+            </details>
+          </li>
+        </ul>
+      <% else %>
+        <script>
+          const handler = (e) => {
+            if (e?.code === 'KeyM' && e?.ctrlKey) {
+             console.log('opening menu...')
+             document.removeEventListener("keydown", handler)
+             const menu = document.querySelector('#nav-menu')
+             menu.hidden = false
+            }
+          }
+           document.addEventListener("keydown", handler)
+        </script>
+        <ul id="nav-menu" hidden>
+          <li>
+            <details role="list" dir="rtl">
+              <summary aria-haspopup="listbox" role="link" class="secondary">Menu</summary>
+              <ul role="listbox">
+                <li>
+                  <a href="/users/log_in">Log in</a>
+                </li>
+                <li>
+                  <a href="/users/settings">Settings</a>
+                </li>
+                <li>
+                  <a href="/users/log_out">Log out</a>
+                </li>
+              </ul>
+            </details>
+          </li>
+        </ul>
+      <% end %>
+    </nav>
     """
   end
 
@@ -105,23 +106,24 @@ defmodule DoodlexWeb.CoreComponents do
   """
   attr :md, :string, required: false
   attr :file, :string, required: false
+
   def markdown(%{md: md} = assigns) do
     {:ok, yeet, _} = Earmark.as_html(md)
     assigns = assign(assigns, :md, Phoenix.HTML.raw(yeet))
 
     ~H"""
-      <div><%= @md %></div>
+    <div><%= @md %></div>
     """
   end
 
   # path relative to priv/static/markdown/ folder
   def markdown(%{file: file} = assigns) do
-    {:ok, md} = File.read("priv/static/markdown/#{file}")
+    {:ok, md} = File.read(Application.app_dir(:doodlex, "priv/static/markdown/#{file}"))
     {:ok, yeet, _} = Earmark.as_html(md, escape: false)
     assigns = assign(assigns, :md, Phoenix.HTML.raw(yeet))
 
     ~H"""
-      <div><%= @md %></div>
+    <div><%= @md %></div>
     """
   end
 
@@ -135,6 +137,7 @@ defmodule DoodlexWeb.CoreComponents do
   """
   attr :field, Phoenix.HTML.FormField
   attr :rest, :global, include: ~w(type min autocomplete)
+
   def finput(assigns) do
     ~H"""
     <input id={@field.id} name={@field.name} value={@field.value} {@rest} />

@@ -1,0 +1,26 @@
+FROM docker.io/hexpm/elixir:1.18.2-erlang-27.2.4-ubuntu-jammy-20260509
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential git curl ca-certificates && rm -rf /var/lib/apt/lists/*
+ENV MIX_ENV=prod
+WORKDIR /app
+RUN mix local.hex --force && mix local.rebar --force
+COPY mix.exs mix.lock ./
+COPY config/config.exs config/prod.exs config/
+RUN echo 0.0.0 > VERSION && mix deps.get --only prod --check-locked
+RUN mix deps.compile
+RUN curl -fsSL --retry 3 https://github.com/tailwindlabs/tailwindcss/releases/download/v3.3.2/tailwindcss-linux-x64 -o _build/tailwind-linux-x64 && \
+    echo "5bd251041e090d38a0843af2db5ba46859b51f588aca0ec7546f512479889f64  _build/tailwind-linux-x64" | sha256sum -c - && \
+    curl -fsSL --retry 3 https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.17.11.tgz -o /tmp/esbuild.tgz && \
+    tar xOf /tmp/esbuild.tgz package/bin/esbuild > _build/esbuild-linux-x64 && \
+    echo "1ad6f4ccf8bd5498fe0c45d5b5359f7c4057592ac252e638686f8b45a90f8281  _build/esbuild-linux-x64" | sha256sum -c - && \
+    chmod +x _build/*-linux-x64 && mix assets.setup
+COPY VERSION ./
+COPY assets assets
+COPY priv priv
+COPY lib lib
+COPY rel rel
+COPY config/runtime.exs config/
+RUN mix compile && mix assets.deploy && mix release
+WORKDIR /app/_build/prod/rel/doodlex
+RUN tar czf /release.tar.gz .
+COPY test-release /test-release
+RUN /test-release

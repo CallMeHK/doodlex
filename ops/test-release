@@ -1,0 +1,22 @@
+#!/bin/sh
+# Run in a throwaway container. Exercise the archive outside the source tree.
+set -eu
+cd "$(mktemp -d)"
+tar xzf /release.tar.gz
+export DATABASE_PATH="$PWD/test.db" RELEASE_DISTRIBUTION=none
+SECRET_KEY_BASE=$(head -c 64 /dev/urandom | base64 -w0)
+export SECRET_KEY_BASE
+bin/migrate
+bin/doodlex eval 'true = Bcrypt.verify_pass("probe", Bcrypt.hash_pwd_salt("probe"))'
+bin/server &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+for i in $(seq 1 30); do
+  if curl -fs http://127.0.0.1:4000/health > health; then
+    grep -Fq "<dd id=\"app-version\">$(cat /app/VERSION)</dd>" health
+    curl -fsS http://127.0.0.1:4000/resume >/dev/null
+    exit 0
+  fi
+  sleep 1
+done
+exit 1

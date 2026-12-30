@@ -1,50 +1,6 @@
 # DigitalOcean deployment
 
-**Verified by read-only SSH on 2026-12-30.** The droplet runs a single Phoenix instance from a Git checkout. The live checkout was clean on `master` at [5611f9b](https://github.com/CallMeHK/doodlex/commit/5611f9b4e3508dd76774a452bfc9a78cd62cc858), matching GitHub that day. This is a snapshot. Check for drift before the next deployment.
-
-This guide separates the original inventory from the new deployment script. No deployment, restart, migration or restore was performed during inventory. On the operator's workstation, the ignored file `.local-ops/droplet.md` holds the host-specific paths, access instructions and findings.
-
-## What runs
-
-```text
-Browser
-  → nginx on 80/443, HTTPS redirect and TLS termination
-  → HTTP/1.1 on 127.0.0.1:4000, including /live/websocket upgrades
-  → Cowboy / DoodlexWeb.Endpoint → LiveView, controllers and static files
-  → Doodlex.Repo → SQLite in the project root
-
-PM2 → Bash → prod_start.sh → asdf Mix → BEAM
-```
-
-| Layer | Evidence and consequence |
-| --- | --- |
-| Host | Ubuntu 22.04.5 LTS, one CPU, about 1 GiB RAM, 25 GiB root disk. Check free memory and disk before on-host builds. |
-| Supervisor | PM2 manages a single forked Bash launcher with automatic process restart and file watching off. Its PID file names the shell. Inspect the child BEAM and HTTP listener to confirm readiness. A Git pull alone leaves the running VM in place. |
-| Launcher | [prod_start.sh](../prod_start.sh) sets `MIX_ENV=prod` and runs `/root/.asdf/shims/mix phx.server`. It relies on its working directory and inherited environment. It does not fetch code or build assets. The droplet does not use a Mix release. |
-| Toolchain | Erlang/OTP 26.2.1, asdf Elixir `main-otp-26` reporting 1.17.0-dev at source revision `0586b37`. Compiled packages include Phoenix 1.7.10, LiveView 0.20.2, Ecto 3.11.1 and ecto_sqlite3 0.14.0. |
-| Proxy | nginx forwards Host, client IP and scheme, supports WebSocket upgrades and sets a 360-second upstream read timeout. The site also routes unrelated services. Preserve those location blocks. Certbot uses the nginx plugin with an enabled systemd timer. |
-| Data | The running VM had five connections to `doodlex.db` plus open `-wal` and `-shm` files in the checkout. A separate dev database exists. All seven [migrations](../priv/repo/migrations) through `20250216214636` were applied. |
-| Files | Phoenix serves `priv/static`. The [résumé reader](../lib/doodlex_web/components/core_components.ex) resolves Markdown relative to the process working directory. Replacing the whole checkout can lose production state. |
-
-## How updates reached the droplet
-
-Git reflog shows fast-forward pulls from GitHub. On 2025-02-17 the two newest pulls landed at 09:21 and 09:54 UTC. The session alias migration ran at 09:25, the LiveViews touched by the final commit compiled at 09:54, and PM2 restarted the app at 09:55. A later VM start on 2026-09-11 used the same checkout. Process start time and deployed revision date answer different questions.
-
-Historical commands included `git pull origin master`, on-host Mix tasks and `pm2 restart prod_start`. Earlier changes used individual dependency, compile, migration and digest steps. Later commands included production `mix setup`. **Do not replay that shortcut.** The [Mix aliases](../mix.exs) run `ecto.setup`, including [seeds](../priv/repo/seeds.exs) with public demo credentials and non-idempotent sample campaigns. They build plain assets without refreshing the production digest. No tracked CI deployment workflow or active checkout hook was found.
-
-### Startup and configuration
-
-- [Application](../lib/doodlex/application.ex) passes `skip: true` to Ecto Migrator when `RELEASE_NAME` is present, despite the adjacent comment. It was absent in the running process. **A restart can migrate the live database.** The unused [release overlays](../rel/overlays/bin) have a separate `bin/migrate` calling [Doodlex.Release](../lib/doodlex/release.ex).
-- [Runtime config](../config/runtime.exs) requires a stable `SECRET_KEY_BASE`. The current process inherits it from PM2. A fresh SSH command does not. Keep secret values out of commands, logs and Git. Preserve the existing environment across restarts.
-- Without overrides, `DATABASE_PATH` resolves to the project-root `doodlex.db`, `POOL_SIZE` is 5 and `PORT` is 4000. The fallback path makes the later missing-path error unreachable. The HTTP listener binds a wildcard address even though nginx connects via loopback.
-- `PHX_HOST` controls generated HTTPS URLs on port 443. Its fallback is `example.com`. Test absolute links separately from browser navigation. Production sets `check_origin: false`. Assess the proxy, firewall and origin policy together before changes.
-- Any set `PHX_SERVER` string enables serving. The Mix server task already enables it. `DNS_CLUSTER_QUERY` is optional. [Production config](../config/prod.exs) configures Finch and disables Swoosh local storage while the [mailer config](../config/config.exs) selects Local. External mail delivery remains unverified.
-
-### Static assets
-
-[Production config](../config/prod.exs) reads `priv/static/cache_manifest.json`. The installed manifest was dated 2024-07-09 and all 14 referenced files existed. The non-fingerprinted bundles were rebuilt on 2025-02-17. Access logs show requests for the older fingerprinted files. A separate local build of `5611f9b` using matching tool binaries reproduced the deployed digests of `app.js` and `utilities.css`. The served `app.css` differed and lacked ten simple selectors present in the newer plain CSS. This finding alone does not establish a visible regression.
-
-Use `./deploy` on this droplet. The standard `mix assets.deploy` alias digests the entire live static directory. Phoenix reads its inputs into memory, which exhausted the droplet's RAM when unrelated media was present. The script runs the same minifiers but stages only Git-tracked static files and the three generated bundles as inputs to `mix phx.digest`. Existing host-only files stay in place. Check the manifest before restart and actual asset URLs afterwards.
+One Ubuntu 22.04 amd64 droplet runs an extracted Phoenix release under [systemd](../ops/doodlex.service). nginx handles TLS, HTTP redirects and LiveView WebSocket upgrades to 127.0.0.1 port 4000. Preserve the other proxy locations and Certbot timer. Host history and access details stay in the ignored `.local-ops/droplet.md`.
 
 ## One-command deployment
 
@@ -62,23 +18,53 @@ Keep the commands chained so a failed review or push stops deployment. The hook 
 
 The installer preserves unrelated hooks. For manual integration, pass the message path to `./commit --check-message "$1"` from commit-msg. For pre-push, save Git's reference updates once, then feed the same bytes to your other hook and `./review --pre-push "$1" "$2"`. These arguments identify the remote and destination URL. Propagate either failure. The reviewer reads a Git diff and a `git archive` snapshot. Revisit snapshot generation if adding `export-ignore` or `export-subst` attributes, since those can omit or rewrite context files.
 
-[The script](../deploy) requires the existing SSH alias `doodlex`, agent access, a known host key and the original PM2/asdf installation. Set `DOODLEX_URL` to the public HTTPS origin or put that origin on one line in the ignored file `.local-ops/site-url`. Without a URL the default command checks only the droplet's loopback listener. The original workstation has a site URL configured.
+### Workstation
 
-The `--smoke` flag adds browser verification. Install the [browser dependencies](../README.md#verification) on the workstation first. The flag validates the HTTPS origin and lists the eligible checks before SSH. After the public health check passes, it runs `./check prod` from the workstation. If the browser suite fails, the deployment has already happened. Inspect the failure and rerun `./check prod` without restarting the server.
+Use Git, SSH with the pinned `doodlex` host key and agent, curl, tar, sha256sum and local rootless Podman on x86-64 Linux. Install the [test dependencies](../README.md#verification). Put the public HTTPS origin in `.local-ops/site-url` or set `DOODLEX_URL`. Smoke mode validates the test selection and URL before contacting the droplet. Plain `./deploy` skips browser checks and only checks public HTTPS if configured.
 
-To preview the tests offline, run `./check prod --list`. Only [anonymous P0/P1 checks](../README.md#production-browser-checks) marked `@prod` are eligible. They exercise HTTPS, guest access, LiveView WebSockets and digested assets. The local `./check p0 p1` selection includes writes to disposable test data and stays on the workstation.
+On this workstation Codex may lack permission for nested user namespaces. With the local user Podman socket active, use `env DOODLEX_PODMAN_REMOTE=1 ./deploy --smoke` from Fish or sh. Keep the socket private and local. No registry push, VM, CI runner or container runtime on the server is required.
 
-**Before running**, review changes to migrations, assets, runtime, configuration and dependencies. Run the [local suite](../README.md#verification) with `mise exec -- ./check` and plan for a brief interruption. The current toolchain cannot run the workstation's pending Elixir 1.18 changes. Confirm adequate free memory and disk. Plan independent backups and a maintenance window for schema changes. The script keeps serving requests during the build, so the pre-build snapshot can predate later writes.
+### What changes
 
-1. The script deploys local HEAD only if it matches the droplet's fresh fetch of GitHub `master`. It locks the deployment, checks for a clean server checkout, a fast-forward and unchanged runtime pins, and verifies the active process and SQLite file. Uncommitted workstation changes are excluded.
-2. Before updating files it makes a private, timestamped SQLite backup and copies the old asset manifest under `~/backups/doodlex/` on the droplet. It restores the database into memory and checks integrity and migration metadata. These on-host copies accumulate until deliberately archived or removed. Keep independent off-host backups.
-3. It fast-forwards the existing checkout, fetches production dependencies when Mix inputs change, compiles, installs missing asset tools and builds the scoped asset digest described above. It checks the bundles and tracked changes. Equivalent gzip output for already tracked assets keeps its original bytes. If the build fails, the checkout may have advanced while the old VM is still running. Inspect both before retrying.
-4. It refreshes the OTP application version and restarts the existing PM2 entry with the retained environment. Startup applies pending migrations. It waits for the old VM to exit and the rendered `/health` page to show **All systems operational** and the committed version. Public HTTPS and the optional browser smoke check verify that same version. A standalone `./check prod` checks the version format without assuming the local branch is deployed.
-5. Verify the SHA and check the affected public pages and assets. For tracker changes check a connected LiveView. Record the deployment time, backup location and outcomes privately. A failed check exits nonzero and does not automatically roll back data or code.
+1. [deploy](../deploy) checks the active SHA, fast-forward ancestry, committed version and GitHub master. Repeating the current SHA verifies it without a restart. Commit changes to deployment tools first. Other working edits stay local.
+2. [ops/build](../ops/build) exports only committed app inputs. The [Containerfile](../ops/Containerfile) uses Jammy, OTP 27.2.4 and Elixir 1.18.2 with locked dependencies. The placeholder VERSION lets Podman reuse the dependency layer. The real VERSION replaces it before app compilation. Both Tailwind profiles, esbuild and the digest run in the clean tree. Keep the OS, architecture, toolchain and native libraries compatible when upgrading.
+3. [The build test](../ops/test-release) extracts the archive into a temporary directory, migrates disposable SQLite, checks bcrypt, starts Phoenix and requests the versioned health page and résumé. Run `./ops/build HEAD tmp/release.tar.gz` locally to rehearse after creating `tmp/`. Keep archives private. The tarball contains the runtime, release cookie, app, native dependencies and static assets. Production credentials and data stay on the droplet.
+4. SSH uploads a private temporary file and rechecks master. [Activation](../ops/activate.py) locks deployments, checks for drift and validates SHA-256, the manifest and migration history. Release directories are root-owned and keyed by Git SHA. A repeat deployment of a retained SHA reuses its installed files.
+5. The deployer snapshots SQLite including committed WAL data, checks integrity and compares migration versions. It stops the service briefly. With pending migrations it takes another snapshot after shutdown and runs [bin/migrate](../rel/overlays/bin/migrate) as the service user. Release startup skips Ecto migration. Never use Mix, seeds or reset commands on production.
+6. Activation replaces the current symlink atomically and starts the service. It verifies the HTML status and version, the systemd main executable and the database handle before recording the previous release. Public HTTPS and the optional anonymous P0/P1 Chromium suite follow. Expect a short interruption and LiveView reconnects on this single instance.
 
-## Recovery
+## Server layout and checks
 
-- **502 or unavailable app.** Check the PM2 daemon, launcher, BEAM child, listener and boot logs before changing nginx. PM2's process restart setting operates while the daemon is alive. Automatic recovery after reboot was not established.
-- **Bad build or assets.** Halt the cutover. Restore the known-good revision with its matching dependencies, static files and manifest. Confirm compatibility with the current schema before starting it. Preserve ignored state. Avoid destructive Git cleanup or replacing the live directory.
-- **Migration failure or incompatible schema.** Keep writes stopped. Record applied versions and preserve the failed state. Decide between a reviewed forward fix and restoring the validated database with its matching code. Account for writes since the recovery point. A Git rollback cannot undo a database migration.
-- **Lost process definition.** Verify the saved PM2 definition, scope of every entry, secret source, runtime and migration implications before any authorized resurrection. Do not start a parallel server or enable an old service unit based on its name.
+| Path | Purpose |
+| --- | --- |
+| `/opt/doodlex/releases/<sha>` | Extracted release including its VERSION and [bin/server](../rel/overlays/bin/server) |
+| `/opt/doodlex/current`, `previous` | Active release and immediate rollback target |
+| `/var/lib/doodlex/doodlex.db` | Persistent SQLite owned by the dedicated doodlex account. Preserve WAL and SHM alongside it |
+| `/etc/doodlex/environment` | Root-only mode 0600. Stable SECRET_KEY_BASE and public PHX_HOST without scheme |
+| `/run/doodlex` | Writable release runtime configuration, recreated by systemd |
+| `/var/backups/doodlex/` | Private on-host timestamped recovery copies. Arrange separate off-host recovery |
+| `/etc/systemd/system/doodlex.service` | Enabled service. Install unit changes separately and run `systemctl daemon-reload` |
+
+For a replacement host install nginx/TLS, systemd, Python 3.10+, tar, glibc, OpenSSL 3, ncurses and zlib. Create a system account and group named doodlex without a login shell. Install the unit, private environment and verified database with owner doodlex in a mode 0700 state directory. Stage a trusted release under its full SHA with VERSION at its root, set current and verify schema compatibility before enabling the unit. Routine deploys expect this initialized layout. Never resurrect the retired PM2 launcher or use the old checkout as a database source after cutover.
+
+```sh
+ssh doodlex 'systemctl is-enabled doodlex && systemctl is-active doodlex && systemctl show -p MainPID -p NRestarts doodlex'
+ssh doodlex 'readlink -e /opt/doodlex/current && cat /opt/doodlex/current/VERSION && df -h /'
+ssh doodlex 'curl -fsS http://127.0.0.1:4000/health | grep app-version'
+./check prod
+```
+
+Check private journal entries locally on the host if needed. Avoid sharing logs, environments or account data. Monitor disk space and prune unreferenced releases and older backups only after confirming recovery coverage. Keep both linked releases.
+
+## Rollback and recovery
+
+```sh
+./deploy --rollback --smoke
+```
+
+This uses SSH and the retained release without rebuilding or fetching GitHub. It verifies the backup and refuses a different migration set before stopping the app. A successful rollback swaps current and previous, preserves live data and rechecks the selected version. Repeating the rollback switches back. Check the links before acting.
+
+- A failed startup or droplet check with unchanged schema attempts to restore and verify the prior service automatically. Deployment still exits unsuccessfully. Inspect current before taking more action.
+- A public HTTPS or browser failure leaves the locally healthy service running. Check proxy, DNS, version and browser output before deciding to roll back.
+- Following a migration attempt, activation failure stops the service for inspection. Keep it stopped, preserve the current database with sidecars and compare migration history with both releases. Prefer a forward fix. Never assume a down migration or an older snapshot preserves later writes.
+- For an authorized database recovery, restore the selected snapshot into a separate directory, run SQLite integrity and schema checks and test with the matching release first. With all writers stopped, preserve the entire old database set, install the verified copy without stale sidecars, correct ownership and point current at the matching release. Start systemd and verify process, health and public checks. A host-local copy cannot recover a lost droplet.
