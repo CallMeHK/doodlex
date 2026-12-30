@@ -47,7 +47,7 @@ The [deployment guide](docs/deployment.md) covers the verified launch chain, mig
 Run `./review --install` once per clone and again when upgrading from the old review-only hook. With the intended release [committed](#versioned-commits) on `master`, run the [local checks](#verification), push through independent review, then deploy with the [production browser checks](#production-browser-checks).
 
 ```sh
-mise exec -- ./check && git push origin master && ./deploy --smoke
+mise exec -- ./check release && git push origin master && ./deploy --smoke
 ```
 
 Git stops a rejected push before updating the remote. The command chain stops there too. The [deployment guide](docs/deployment.md#one-command-deployment) explains the build, backup, systemd switch and checks. Use `./deploy --rollback --smoke` to return to the previous compatible release.
@@ -104,6 +104,8 @@ npm --prefix test/browser run install-browser
 
 | To check | Command |
 | --- | --- |
+| Full pre-push checks on committed HEAD with cached test dependencies | `./check release` |
+| Recompile test dependencies and run the same release checks | `./check release --cold` |
 | Critical and main workflows locally | `./check p0 p1` |
 | One priority locally | `./check p2` |
 | All Elixir tests | `mix test` |

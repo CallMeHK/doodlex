@@ -21,8 +21,12 @@ Requires the initialized systemd layout above. Use the first-time procedure if P
 Install the local commit and [review hooks](../README.md#independent-review-before-push) with `./review --install`, including on clones with the old hook. Use [versioned commits](../README.md#versioned-commits) on `master`. The last unversioned Doodlex commit is `a20c78e` with a baseline of 0.1.0. No history rewrite is needed.
 
 ```sh
-mise exec -- ./check && git push origin master && ./deploy --smoke
+mise exec -- ./check release && git push origin master && ./deploy --smoke
 ```
+
+[Release checks](../ops/release_check.py) export committed HEAD into a new temporary directory. They run the full suite, including fresh app compilation, disposable SQLite, both Tailwind profiles, JS and Chromium. npm installs from the browser lockfile. Local edits stay out of the snapshot. Use plain `./check` when testing uncommitted changes.
+
+The first run compiles locked Mix test dependencies. Later runs reuse a checksum-verified archive of dependency sources and compiled libraries in `tmp/release-check/`. The key covers mix.exs, mix.lock, config, .tool-versions, runtime and compiler versions, architecture, libc and build flags. A mismatch or corrupt archive triggers a rebuild. The app, consolidated protocols, static bundles, databases and test results are excluded. This private per-clone cache never enters the Podman build. Use `mise exec -- ./check release --cold` after changing system libraries or to diagnose a suspect cache. Keep port 4002 available.
 
 Git calls the hook before it updates a branch. Existing branches use the previous remote tip. A new topic branch uses its common ancestor with the destination remote's tracked `master`. A separate push URL, unknown destination, new master or missing common ancestor triggers a full review. Each distinct range gets a fresh read-only Codex reviewer after local privacy and release checks. Tags and branch deletions are skipped.
 

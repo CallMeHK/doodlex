@@ -3,9 +3,14 @@ set -eu
 cd "$(dirname "$0")"
 
 usage() {
-  echo "Usage: ./check [p0 p1 ... p4] | ./check prod [--list]" >&2
+  echo "Usage: ./check [p0 p1 ... p4] | ./check release [--cold] | ./check prod [--list]" >&2
   exit 2
 }
+
+if [ "${1:-}" = release ]; then
+  shift
+  exec python3 -B ops/release_check.py "$@"
+fi
 
 playwright=test/browser/node_modules/.bin/playwright
 if [ ! -x "$playwright" ]; then
