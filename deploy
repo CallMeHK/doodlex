@@ -73,11 +73,24 @@ if ! git diff --quiet "$old" "$target" -- mix.exs mix.lock; then
 fi
 mix compile </dev/null
 mix assets.setup </dev/null
-mix assets.deploy </dev/null
+mix tailwind default --minify </dev/null
+mix tailwind admin --minify </dev/null
+mix esbuild default --minify </dev/null
 unset SECRET_KEY_BASE
 python3 - <<'PY'
-import gzip, json, pathlib, subprocess, sys
+import gzip, json, pathlib, shutil, subprocess, sys, tempfile
 root = pathlib.Path("priv/static")
+bundles = ("assets/app.js", "assets/app.css", "assets/utilities.css")
+# Phoenix reads every input into memory. Exclude unrelated files on the host.
+with tempfile.TemporaryDirectory() as stage:
+    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "priv/static"])
+    inputs = [pathlib.Path(p) for p in tracked.decode().split("\0") if p]
+    for source in inputs + [root / name for name in bundles]:
+        dest = pathlib.Path(stage) / source.relative_to(root)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, dest)
+    subprocess.run(["mix", "phx.digest", stage, "-o", str(root)], check=True)
+
 # Some compressed copies are tracked. Preserve their bytes across gzip versions.
 changed = subprocess.check_output(["git", "diff", "--name-only", "-z", "--", "priv/static/*.gz"])
 for name in changed.decode().split("\0"):
@@ -87,8 +100,8 @@ for name in changed.decode().split("\0"):
         if gzip.decompress(original) == gzip.decompress(path.read_bytes()):
             path.write_bytes(original)
 manifest = json.loads((root / "cache_manifest.json").read_text())["latest"]
-for name in ("app.js", "app.css", "utilities.css"):
-    if not (root / manifest["assets/" + name]).is_file():
+for name in bundles:
+    if not (root / manifest[name]).is_file():
         sys.exit("Missing digested asset " + name)
 PY
 git diff --quiet HEAD -- || fail "Build changed tracked files. Inspect before restarting."
