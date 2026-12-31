@@ -74,7 +74,8 @@ defmodule DoodlexWeb.PartyTracker.Combat do
             else: if(n > 0, do: "+#{n}", else: n)}
         </button>
       </div>
-      <form class="inline-party" phx-submit="hp">
+      <%!-- These forms contain only local drafts and an immutable character ID. --%>
+      <form id={"hp-draft-#{@c.id}"} class="inline-party" phx-submit="hp" phx-update="ignore">
         <input type="hidden" name="_id" value={@c.id} />
         <input
           type="number"
@@ -119,7 +120,12 @@ defmodule DoodlexWeb.PartyTracker.Combat do
         />
         <button>Set initiative</button>
       </form>
-      <form class="inline-party" phx-submit="condition">
+      <form
+        id={"condition-draft-#{@c.id}"}
+        class="inline-party"
+        phx-submit="condition"
+        phx-update="ignore"
+      >
         <input type="hidden" name="_id" value={@c.id} />
         <input
           name="name"

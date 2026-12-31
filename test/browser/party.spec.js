@@ -213,12 +213,18 @@ test('character details and roster follow edits and combat over live connections
     await page.locator('button[phx-value-name="' + label + '"][phx-value-by="-1"]').click();
     await expect(peer.getByText(label + ' · 2 / 3')).toBeVisible();
   }
-  await page.getByLabel('Initiative', {exact: true}).fill('17');
-  await page.getByText('Set initiative').click();
-  await page.getByLabel('Condition', {exact: true}).fill('Poisoned');
-  await page.getByText('Toggle condition').click();
+  // An unrelated character update must not clear drafts between typing and submitting.
   await page.getByLabel('HP amount').fill('4');
   await page.getByLabel('HP action').selectOption('temporary');
+  await page.getByLabel('Condition', {exact: true}).fill('Poisoned');
+  await page.getByLabel('Condition', {exact: true}).blur();
+  await page.getByLabel('Initiative', {exact: true}).fill('17');
+  await page.getByText('Set initiative').click();
+  await expect(page.getByText('Initiative 17', {exact: true})).toBeVisible();
+  await expect(page.getByLabel('Condition', {exact: true})).toHaveValue('Poisoned');
+  await page.getByText('Toggle condition').click();
+  await expect(page.getByLabel('HP amount')).toHaveValue('4');
+  await expect(page.getByLabel('HP action')).toHaveValue('temporary');
   await page.getByText('Apply').click();
   for (const watcher of [peer, roster]) {
     await expect(watcher.getByText('Initiative 17', {exact: true})).toBeVisible();
