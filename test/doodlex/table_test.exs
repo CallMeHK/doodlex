@@ -80,13 +80,31 @@ defmodule Doodlex.TableTest do
     end
 
     {:ok, _} = act(fast, "delete", %{})
-    refute Session.get(s.id).board["turn"]
+    assert Session.get(s.id).board["turn"] == c.id
     refute Character.get(fast.id)
     assert {:error, _} = hp(fast, "damage", 1)
     {:ok, _} = act(fast, "restore", %{})
     assert Character.get(fast.id).sheet["initiative"] == 15
     {:ok, ended} = Table.board(s.id, @guest, "end", %{})
     refute ended.board["round"]
+  end
+
+  @tag priority: :p1
+  test "removing the active combatant advances to its successor and wraps only at the end", %{
+    s: s,
+    c: first
+  } do
+    middle = character_fixture(s, %{character_name: "Middle"})
+    last = character_fixture(s, %{character_name: "Last"})
+    for _ <- 1..2, do: Table.board(s.id, @guest, "next", %{})
+    {:ok, _} = act(middle, "delete", %{})
+    board = Session.get(s.id).board
+    assert board["turn"] == last.id and board["round"] == 1
+    {:ok, _} = act(last, "delete", %{})
+    board = Session.get(s.id).board
+    assert board["turn"] == first.id and board["round"] == 2
+    {:ok, _} = act(first, "delete", %{})
+    refute Session.get(s.id).board["round"]
   end
 
   @tag priority: :p1

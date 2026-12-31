@@ -3,11 +3,22 @@ defmodule DoodlexWeb.PartyTracker.SessionLive do
   alias Doodlex.PartyTracker.Table
   alias DoodlexWeb.PartyTracker.Play
   import DoodlexWeb.PartyTracker.Combat
-  defdelegate mount(params, session, socket), to: Play
+
+  def mount(params, session, socket),
+    do: Play.mount(Map.take(params, ["session_id"]), session, socket)
+
   defdelegate handle_event(event, params, socket), to: Play
   defdelegate handle_info(message, socket), to: Play
 
   def render(assigns) do
+    revision = to_string(Map.get(assigns.session.board, "journal_revision", 0))
+
+    assigns =
+      assign(assigns,
+        revision: revision,
+        conflict: assigns.draft && assigns.draft["revision"] != revision
+      )
+
     ~H"""
     <main class="container party my-8">
       <div class="session-header between">
@@ -70,12 +81,22 @@ defmodule DoodlexWeb.PartyTracker.SessionLive do
         </details>
         <details id="journal-panel" phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}>
           <summary>Party journal</summary>
-          <form phx-submit="journal">
+          <div :if={@conflict} role="alert">
+            Another player saved a new journal. Copy any draft text you want to keep before reloading.
+            <p :for={k <- ~w(objectives reminders notes)}><b>Saved {k}</b> {@session.board[k]}</p>
+            <button type="button" phx-click="discard-draft">Discard draft and reload</button>
+          </div>
+          <form id="party-journal" method="post" phx-submit="journal" phx-change="draft">
+            <input
+              type="hidden"
+              name="revision"
+              value={if @draft, do: @draft["revision"], else: @revision}
+            />
             <label :for={k <- ~w(objectives reminders notes)}>
               {String.capitalize(k)}
-              <textarea name={k} maxlength="4000" readonly={!Table.contribute?(@session, @actor)}>{@session.board[k]}</textarea>
+              <textarea name={k} maxlength="4000" readonly={!Table.contribute?(@session, @actor)}>{(@draft || @session.board)[k]}</textarea>
             </label>
-            <button :if={Table.contribute?(@session, @actor)}>Save journal</button>
+            <button :if={Table.contribute?(@session, @actor)} disabled={@conflict}>Save journal</button>
           </form>
         </details>
         <details id="inventory-panel" phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}>

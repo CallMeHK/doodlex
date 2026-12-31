@@ -71,6 +71,44 @@ defmodule DoodlexWeb.PartyTrackerTest do
     assert Map.has_key?(keys, second.id)
   end
 
+  @tag priority: :p1
+  test "concurrent journal saves preserve the first write and the other player's draft", %{
+    conn: conn
+  } do
+    s = session_fixture()
+    path = "/party-tracker/session/#{s.id}"
+    {:ok, first, _} = live(conn, path)
+    {:ok, second, _} = live(conn, path)
+
+    stale = %{
+      "revision" => "0",
+      "notes" => "Keep my draft",
+      "objectives" => "",
+      "reminders" => ""
+    }
+
+    render_change(second, "draft", stale)
+    render_submit(first, "journal", %{stale | "notes" => "", "objectives" => "Reach the ford"})
+    assert has_element?(second, "#party-journal textarea[name=notes]", "Keep my draft")
+    assert has_element?(second, "#party-journal button[disabled]")
+    render_submit(second, "journal", stale)
+    assert Session.get(s.id).board["objectives"] == "Reach the ford"
+    assert Session.get(s.id).board["notes"] == ""
+    render_click(second, "discard-draft")
+    assert has_element?(second, "#party-journal textarea[name=objectives]", "Reach the ford")
+  end
+
+  @tag priority: :p2
+  test "query IDs do not change a roster into a detail page", %{conn: conn} do
+    s = session_fixture()
+    c = character_fixture(s)
+
+    for id <- [c.id, "invalid"] do
+      {:ok, roster, _} = live(conn, "/party-tracker/session/#{s.id}?id=#{id}")
+      assert has_element?(roster, ".character-card", c.character_name)
+    end
+  end
+
   @tag priority: :p0
   test "only a superuser can manage sessions", %{conn: conn} do
     session = session_fixture()

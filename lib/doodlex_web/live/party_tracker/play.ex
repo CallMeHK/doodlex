@@ -72,6 +72,7 @@ defmodule DoodlexWeb.PartyTracker.Play do
          key: key,
          actor: actor(socket, id),
          notice: nil,
+         draft: nil,
          expanded: MapSet.new()
        )
        |> online()
@@ -116,6 +117,12 @@ defmodule DoodlexWeb.PartyTracker.Play do
 
     result =
       case event do
+        "draft" ->
+          assign(socket, draft: Map.take(p, ~w(notes objectives reminders revision)))
+
+        "discard-draft" ->
+          assign(socket, draft: nil) |> refresh()
+
         "nickname" ->
           if Sheet.text?(p["name"], 40) and String.trim(p["name"]) != "" do
             name = String.trim(p["name"])
@@ -167,6 +174,9 @@ defmodule DoodlexWeb.PartyTracker.Play do
       end
 
     case result do
+      {:ok, _} when event == "journal" ->
+        {:noreply, assign(socket, draft: nil, notice: nil) |> refresh()}
+
       {:ok, s} when event == "copy" ->
         {:noreply, redirect(socket, to: "/party-tracker/session/#{s.id}")}
 

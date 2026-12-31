@@ -68,7 +68,18 @@ defmodule Doodlex.PartyTracker.Table do
 
   defp saved(s, c, msg) do
     board =
-      if c.deleted and s.board["turn"] == c.id, do: Map.delete(s.board, "turn"), else: s.board
+      if c.deleted and s.board["turn"] == c.id do
+        case Character.get_by_session(s.id) do
+          [] ->
+            Map.drop(s.board, ~w(turn round))
+
+          remaining ->
+            {:ok, next, _} = advance(s, order([c | remaining]))
+            next
+        end
+      else
+        s.board
+      end
 
     record(s, board, "#{c.character_name} · #{msg}")
     {:ok, c, {:character_changed, c.id}}
@@ -212,11 +223,22 @@ defmodule Doodlex.PartyTracker.Table do
          "journal",
          %{"notes" => notes, "objectives" => objectives, "reminders" => reminders} = p
        ) do
-    if Enum.all?([notes, objectives, reminders], &Sheet.text?(&1, 4000)) do
-      {:ok, Map.merge(s.board, Map.take(p, ~w(notes objectives reminders))),
-       "Updated party journal"}
-    else
-      :error
+    revision = Map.get(s.board, "journal_revision", 0)
+
+    cond do
+      p["revision"] != to_string(revision) ->
+        {:error, "The journal changed. Review the saved version before updating your draft."}
+
+      Enum.all?([notes, objectives, reminders], &Sheet.text?(&1, 4000)) ->
+        board =
+          s.board
+          |> Map.merge(Map.take(p, ~w(notes objectives reminders)))
+          |> Map.put("journal_revision", revision + 1)
+
+        {:ok, board, "Updated party journal"}
+
+      true ->
+        :error
     end
   end
 
@@ -235,8 +257,12 @@ defmodule Doodlex.PartyTracker.Table do
   defp board_change(s, "end", _), do: {:ok, Map.drop(s.board, ~w(turn round)), "Ended encounter"}
 
   defp board_change(s, "next", _) do
-    list = Character.get_by_session(s.id) |> order()
+    advance(s, Character.get_by_session(s.id) |> order())
+  end
 
+  defp board_change(_, _, _), do: :error
+
+  defp advance(s, list) do
     if list == [] do
       {:error, "Add a character first."}
     else
@@ -249,8 +275,6 @@ defmodule Doodlex.PartyTracker.Table do
        "#{c.character_name} takes the turn"}
     end
   end
-
-  defp board_change(_, _, _), do: :error
 
   def manage(id, %{gm: true}, action, params) do
     write(id, fn s ->
