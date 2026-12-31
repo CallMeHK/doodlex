@@ -8,6 +8,9 @@ defmodule Doodlex.PartyTracker.Session do
   @primary_key {:id, :binary_id, autogenerate: true}
 
   schema "sessions" do
+    field :mode, :string, default: "open"
+    field :archived, :boolean, default: false
+    field :board, :map, default: %{}
     field :name, :string
     field :description, :string
     field :alias, :string
@@ -30,10 +33,14 @@ defmodule Doodlex.PartyTracker.Session do
   defp save(session, attrs) do
     Repo.transact(
       fn ->
-        session
-        |> changeset(attrs)
-        |> unsafe_validate_unique(:alias, Repo)
-        |> Repo.insert_or_update()
+        if session.id && get(session.id).archived do
+          {:error, "Archived session"}
+        else
+          session
+          |> changeset(attrs)
+          |> unsafe_validate_unique(:alias, Repo)
+          |> Repo.insert_or_update()
+        end
       end,
       mode: :immediate
     )

@@ -9,24 +9,7 @@ defmodule DoodlexWeb.PartyTrackerLive do
     <main class="container my-8">
       <section id="intro">
         <div class="md-section">
-          <div id="recent-session" phx-update="ignore"></div>
-
-          <script>
-            const recentSession = localStorage.getItem("recentSession")
-
-            if (recentSession) {
-              const { id, name } = JSON.parse(recentSession) || {}
-
-              if (id && name) {
-                document.querySelector('#recent-session').innerHTML = `
-                <article>
-                  <h4>Recent Session</h4>
-                  <p><a href="/party-tracker/session/${id}">${name}</a></p>
-                </article>
-                  `
-              }
-            }
-          </script>
+          <div id="recent-session" phx-hook="Campaigns" phx-update="ignore"></div>
           <p>
             <strong>party tracker</strong>
             is an interactive, real time application for tracking your fellow role playing gamers character status and metadata. Ask your DM for a link to your party's session, or enter your session's alias below.

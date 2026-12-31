@@ -6,6 +6,10 @@ defmodule Doodlex.PartyTracker.Character do
   alias Doodlex.PartyTracker.Character
 
   schema "characters" do
+    field :sheet, :map, default: %{}
+    field :deleted, :boolean, default: false
+    field :pin_hash, :string, redact: true
+    field :pin_retry, :integer, default: 0
     field :character_name, :string
     field :character_class, :string
     field :character_heritage, :string
@@ -97,7 +101,7 @@ defmodule Doodlex.PartyTracker.Character do
   @max_id 9_223_372_036_854_775_807
 
   def get(id) do
-    with {:ok, id} <- valid_id(id), do: Repo.get(Character, id)
+    with {:ok, id} <- valid_id(id), do: Repo.get_by(Character, id: id, deleted: false)
   end
 
   defp valid_id(id) do
@@ -133,7 +137,7 @@ defmodule Doodlex.PartyTracker.Character do
 
   def delete(id) do
     with %Character{} = character <- get(id),
-         {:ok, _} <- notify(Repo.delete(character, stale_error_field: :id)) do
+         {:ok, _} <- notify(Repo.update(change(character, deleted: true), stale_error_field: :id)) do
       {:ok, "Character deleted successfully"}
     else
       nil -> {:error, "Character not found"}
@@ -142,13 +146,13 @@ defmodule Doodlex.PartyTracker.Character do
   end
 
   def all do
-    from(t in Character, select: t)
+    from(t in Character, where: not t.deleted, select: t)
     |> Repo.all()
   end
 
   def get_by_session(session_id) do
     from(c in Character,
-      where: c.session_id == ^session_id,
+      where: c.session_id == ^session_id and not c.deleted,
       select: c
     )
     |> Repo.all()
@@ -166,7 +170,7 @@ defmodule Doodlex.PartyTracker.Character do
 
     query =
       from c in Character,
-        where: c.id == ^id,
+        where: c.id == ^id and not c.deleted,
         update: [
           set: [
             character_current_hp:

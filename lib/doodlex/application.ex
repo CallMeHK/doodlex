@@ -14,6 +14,7 @@ defmodule Doodlex.Application do
        repos: Application.fetch_env!(:doodlex, :ecto_repos), skip: skip_migrations?()},
       {DNSCluster, query: Application.get_env(:doodlex, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Doodlex.PubSub},
+      DoodlexWeb.PartyPresence,
       # Start the Finch HTTP client for sending emails
       {Finch, name: Doodlex.Finch},
       # Start a worker by calling: Doodlex.Worker.start_link(arg)

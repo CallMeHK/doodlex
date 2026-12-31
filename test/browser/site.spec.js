@@ -115,7 +115,7 @@ test('a guest can create, edit and delete a character on a shared roster', { tag
   await page.locator('.char-header summary').click();
   await page.getByRole('link', { name: 'Delete Character' }).click();
   const confirm = page.getByRole('dialog');
-  await expect(confirm).toContainText('Permanently Delete Fern?');
+  await expect(confirm).toContainText('Move Fern to the recycle bin?');
   await confirm.getByRole('button', { name: 'Delete Character' }).click();
   await expect(page).toHaveURL(roster);
   await expect(card).toHaveCount(0);

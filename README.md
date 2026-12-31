@@ -1,6 +1,6 @@
 # Doodlex
 
-A personal homepage and résumé alongside a real-time tabletop RPG Party Tracker. A GM creates a campaign session and shares its link or alias. Players can manage characters and see hit points change across open views.
+A personal homepage and résumé alongside a real-time tabletop RPG Party Tracker. A GM creates a campaign session and shares its link or alias. Players can track combat, resources, shared notes and inventory in real time. See [Party Tracker access and controls](docs/architecture.md#party-tracker) for session modes, PINs, character transfers and recovery.
 
 [Code map and routes](docs/architecture.md) · [DigitalOcean deployment guide](docs/deployment.md) · [Upgrade plan](docs/upgrade-plan.md) · [Agent instructions](AGENTS.md)
 
@@ -110,14 +110,14 @@ npm --prefix test/browser run install-browser
 | One priority locally | `./check p2` |
 | All Elixir tests | `mix test` |
 | Critical Elixir tests | `mix test --only priority:p0` |
-| Session and character logic | `mix test test/doodlex/party_tracker_test.exs` |
+| Session and character logic | `mix test test/doodlex/party_tracker_test.exs test/doodlex/table_test.exs` |
 | Tracker access and LiveView events | `mix test test/doodlex_web/live/party_tracker_test.exs` |
 | Chromium only, after building assets | `npm --prefix test/browser test` |
 | Two-tab synchronization only | `npm --prefix test/browser test -- -g "hit points"` |
 
 ExUnit uses Ecto SQL Sandbox and `doodlex_test.db`. Keep tests that write to SQLite serial. To reproduce a failure, use the test seed printed by ExUnit, for example `mix test --seed 42 --max-cases 1`.
 
-[Local Playwright](test/browser/playwright.config.js) starts a separate [test server](test/browser/server.exs) on `127.0.0.1:4002` with a fresh in-memory SQLite database. Keep that port free. It runs migrations and creates test fixtures. The [local workflows](test/browser/site.spec.js) cover alias lookup, real-time HP updates across tabs, reload persistence, GM login and campaign edits, logout, guest character management, cancellation and responsive images. The [public checks](test/browser/public.spec.js) also run locally.
+[Local Playwright](test/browser/playwright.config.js) starts a separate [test server](test/browser/server.exs) on `127.0.0.1:4002` with a fresh in-memory SQLite database. Keep that port free. It runs migrations and creates test fixtures. The [local workflows](test/browser/site.spec.js) cover alias lookup, real-time HP updates across tabs, reload persistence, GM login and campaign edits, logout, guest character management, cancellation and responsive images. The [tracker workflows](test/browser/party.spec.js) exercise combat, PIN claims, transfers and campaign management. The [public checks](test/browser/public.spec.js) also run locally.
 
 Failed local browser tests retain a trace under `test/browser/test-results/`. For `./check release`, failed runs print the private results directory under `tmp/release-check/failure-*/test-results/` before the snapshot is removed. From `test/browser`, open one with `npx playwright show-trace <path-to-trace.zip>`. Keep these traces private.
 

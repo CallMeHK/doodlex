@@ -220,4 +220,31 @@ defmodule DoodlexWeb.PartyTrackerTest do
     render_submit(view, "submit_alias_form", %{"alias_form" => %{"alias" => session.alias}})
     assert_redirect(view, "/party-tracker/session/#{session.id}")
   end
+
+  @tag priority: :p0
+  test "a live guest editor and forged roster events cannot bypass a change to spectator", %{
+    conn: conn
+  } do
+    s = session_fixture()
+    c = character_fixture(s)
+    path = "/party-tracker/session/#{s.id}"
+    {:ok, roster, _} = live(conn, path)
+    {:ok, editor, _} = live(conn, "#{path}/character/edit/#{c.id}")
+    gm = log_in_user(conn, super_user_fixture())
+    {:ok, admin, _} = live(gm, path)
+    render_submit(admin, "mode", %{"mode" => "spectator"})
+    refute has_element?(roster, "button", "HP & combat")
+
+    fields =
+      character_attrs(s, %{character_name: "Modified"})
+      |> Map.new(fn {k, v} -> {to_string(k), to_string(v)} end)
+
+    render_submit(editor, "edit_character_form", %{"character_form" => fields})
+    render_click(roster, "mode", %{"mode" => "open"})
+    render_click(roster, "update-hp", %{"id" => to_string(c.id), "update" => "-1"})
+    render_click(roster, "delete", %{"id" => to_string(c.id)})
+    render_submit(roster, "import", %{"json" => Doodlex.PartyTracker.Sheet.export(c)})
+    assert Session.get(s.id).mode == "spectator"
+    assert Character.get_by_session(s.id) == [c]
+  end
 end

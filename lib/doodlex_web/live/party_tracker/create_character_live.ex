@@ -1,103 +1,134 @@
 defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
-
   # In Phoenix v1.6+ apps, the line is typically: use MyAppWeb, :live_view
   use Phoenix.LiveView
   import DoodlexWeb.CoreComponents
   alias Doodlex.PartyTracker.Character
-  alias Doodlex.PartyTracker.Session
+  alias Doodlex.PartyTracker.{Session, Table, Sheet}
+  alias DoodlexWeb.PartyTracker.Play
 
   def render(assigns) do
     ~H"""
-      <main class="container my-8">
-         <section>
-            <h2><%= if @method == :edit, do: "Edit Character", else: "Create a Character" %></h2>
-         </section>
-         <section id="intro">
-            <div class="md-section">
-              <.form  
-                for={@form} 
-                id="character_form" 
-                phx-change="change_character_form" 
-                phx-submit={if @method == :edit, do: "edit_character_form", else: "submit_character_form"}
-              >
-                <fieldset class='grid'>
-                  <label>
-                    Name
-                    <.finput
-                      placeholder="Grognak, Duga, Larry..."
-                      field={@form[:character_name]}
-                    />
-                  </label>
-                  <label>
-                    Class
-                    <.finput
-                      placeholder="Bard, Barbarian..."
-                      field={@form[:character_class]}
-                    />
-                  </label>
-                </fieldset>
-
-                <fieldset class='grid'>
-                  <label>
-                    Heritage
-                    <.finput
-                      placeholder="Human, Elf, Orc..."
-                      field={@form[:character_heritage]}
-                    />
-                  </label>
-                  <label>
-                    Picture URL
-                    <.finput
-                      placeholder="Use a URL from mostly anywhere"
-                      field={@form[:character_picture]}
-                    />
-                  </label>
-                </fieldset>
-
-                <fieldset class='grid'>
-                  <label>
-                    Level
-                    <.finput
-                      type="number"
-                      field={@form[:character_level]}
-                    />
-                  </label>
-                  <label>
-                    Max HP
-                    <.finput
-                      type="number"
-                      min="1"
-                      field={@form[:character_max_hp]}
-                    />
-                  </label>
-                  <label>
-                    Armor Class (AC)
-                    <.finput
-                      type="number"
-                      field={@form[:character_ac]}
-                    />
-                  </label>
-                  <label>
-                    Class Save DC (CDC)
-                    <.finput
-                      type="number"
-                      field={@form[:character_cdc]}
-                    />
-                  </label>
-                </fieldset>
-
-                <%= if elem(@errors, 0) == :error do %>
-                  <p style="color: red"><%= elem(@errors, 1) %></p>
-                <% end %>
-                <input
-                  id="character_form_submit"
-                  type="submit"
-                  value={if @method == :edit, do: "Save Changes", else: "Create Character"}
+    <main class="container my-8">
+      <section>
+        <h2>{if @method == :edit, do: "Edit Character", else: "Create a Character"}</h2>
+      </section>
+      <section id="intro">
+        <div class="md-section">
+          <.form
+            for={@form}
+            id="character_form"
+            phx-change="change_character_form"
+            phx-submit={if @method == :edit, do: "edit_character_form", else: "submit_character_form"}
+          >
+            <fieldset class="grid">
+              <label>
+                Name
+                <.finput
+                  placeholder="Grognak, Duga, Larry..."
+                  field={@form[:character_name]}
                 />
-              </.form>
+              </label>
+              <label>
+                Class
+                <.finput
+                  placeholder="Bard, Barbarian..."
+                  field={@form[:character_class]}
+                />
+              </label>
+            </fieldset>
+
+            <fieldset class="grid">
+              <label>
+                Heritage
+                <.finput
+                  placeholder="Human, Elf, Orc..."
+                  field={@form[:character_heritage]}
+                />
+              </label>
+              <label>
+                Picture URL
+                <.finput
+                  placeholder="Use a URL from mostly anywhere"
+                  field={@form[:character_picture]}
+                />
+              </label>
+            </fieldset>
+
+            <div id="portrait-picker" phx-hook="Portrait">
+              <div class="portraits">
+                <button
+                  :for={name <- ~w(wizard knight ranger druid)}
+                  type="button"
+                  class="outline"
+                  data-portrait={name}
+                >
+                  <img src={"/images/#{name}.svg"} alt={String.capitalize(name)} width="64" />
+                </button>
+              </div>
+              <label>Upload portrait<input type="file" accept="image/png,image/jpeg,image/webp" /></label>
+              <output></output>
+              <img
+                :if={Sheet.portrait?(@form[:character_picture].value)}
+                src={@form[:character_picture].value}
+                alt="Selected portrait"
+                width="100"
+              />
             </div>
-         </section>
-      </main>
+            <label :if={@method == :create && @session.mode == "protected"}>
+              Character PIN (4–8 digits)
+              <input
+                type="password"
+                name="pin"
+                inputmode="numeric"
+                pattern="[0-9]{4,8}"
+                autocomplete="new-password"
+                required={!@actor.gm}
+              />
+            </label>
+            <fieldset class="grid">
+              <label>
+                Level
+                <.finput
+                  type="number"
+                  field={@form[:character_level]}
+                />
+              </label>
+              <label>
+                Max HP
+                <.finput
+                  type="number"
+                  min="1"
+                  field={@form[:character_max_hp]}
+                />
+              </label>
+              <label>
+                Armor Class (AC)
+                <.finput
+                  type="number"
+                  field={@form[:character_ac]}
+                />
+              </label>
+              <label>
+                Class Save DC (CDC)
+                <.finput
+                  type="number"
+                  field={@form[:character_cdc]}
+                />
+              </label>
+            </fieldset>
+
+            <%= if elem(@errors, 0) == :error do %>
+              <p style="color: red">{elem(@errors, 1)}</p>
+            <% end %>
+            <input
+              id="character_form_submit"
+              type="submit"
+              value={if @method == :edit, do: "Save Changes", else: "Create Character"}
+            />
+          </.form>
+        </div>
+      </section>
+    </main>
     """
   end
 
@@ -119,10 +150,24 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
     def changeset(form, params \\ %{}) do
       form
       |> cast(params, [
-        :character_name, :character_class, :character_heritage, :character_picture, :character_level, :character_max_hp, :character_ac, :character_cdc
+        :character_name,
+        :character_class,
+        :character_heritage,
+        :character_picture,
+        :character_level,
+        :character_max_hp,
+        :character_ac,
+        :character_cdc
       ])
       |> validate_required([
-        :character_name, :character_class, :character_heritage, :character_picture, :character_level, :character_max_hp, :character_ac, :character_cdc
+        :character_name,
+        :character_class,
+        :character_heritage,
+        :character_picture,
+        :character_level,
+        :character_max_hp,
+        :character_ac,
+        :character_cdc
       ])
       |> validate_number(:character_max_hp, greater_than: 0)
     end
@@ -136,20 +181,36 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
     maybe_id = Map.get(params, "session_id")
     maybe_character_id = Map.get(params, "id")
 
+    actor = Play.actor(socket, maybe_id)
+
     case {Session.get(maybe_id), Character.get(maybe_character_id)} do
-      {%Session{id: id}, %Character{id: character_id, session_id: ^maybe_id} = character} ->
-        form_values = Map.take(character, [
-        :character_name, :character_class, :character_heritage, :character_picture, :character_level, :character_max_hp, :character_ac, :character_cdc
-      ])
-        {:ok, 
-          socket
-          |> assign(:errors, {:no_submit, ""})
-          |> assign(:session_id, id)
-          |> assign(:method, :edit)
-          |> assign(:character_id, character_id)
-          |> assign_form(CharacterForm.changeset(%CharacterForm{} |> Map.merge(form_values)))
-        }
-      _ -> 
+      {%Session{id: id} = s, %Character{id: character_id, session_id: ^maybe_id} = character} ->
+        if Table.editable?(s, character, actor) or
+             (not connected?(socket) and s.mode == "protected" and not s.archived) do
+          form_values =
+            Map.take(character, [
+              :character_name,
+              :character_class,
+              :character_heritage,
+              :character_picture,
+              :character_level,
+              :character_max_hp,
+              :character_ac,
+              :character_cdc
+            ])
+
+          {:ok,
+           socket
+           |> assign(:errors, {:no_submit, ""})
+           |> assign(:session_id, id)
+           |> assign(method: :edit, actor: actor, session: s)
+           |> assign(:character_id, character_id)
+           |> assign_form(CharacterForm.changeset(%CharacterForm{} |> Map.merge(form_values)))}
+        else
+          {:ok, redirect(socket, to: "/party-tracker/session/#{id}/character/#{character_id}")}
+        end
+
+      _ ->
         {:ok, redirect(socket, to: "/party-tracker")}
     end
   end
@@ -158,15 +219,21 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
     maybe_id = Map.get(params, "session_id")
 
     case Session.get(maybe_id) do
-      %Session{id: id} ->
-        {:ok, 
-          socket
-          |> assign(:errors, {:no_submit, ""})
-          |> assign(:session_id, id)
-          |> assign(:method, :create)
-          |> assign_form(CharacterForm.changeset(%CharacterForm{}))
-        }
-      _ -> 
+      %Session{id: id} = s ->
+        actor = Play.actor(socket, id)
+
+        if Table.create?(s, actor) do
+          {:ok,
+           socket
+           |> assign(:errors, {:no_submit, ""})
+           |> assign(:session_id, id)
+           |> assign(method: :create, actor: actor, session: s)
+           |> assign_form(CharacterForm.changeset(%CharacterForm{}))}
+        else
+          {:ok, redirect(socket, to: "/party-tracker/session/#{id}")}
+        end
+
+      _ ->
         {:ok, redirect(socket, to: "/party-tracker")}
     end
   end
@@ -176,19 +243,28 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
     {:noreply, assign(socket, form: form)}
   end
 
-  def handle_event(event, %{"character_form" => params}, socket)
+  def handle_event(event, %{"character_form" => params} = values, socket)
       when event in ["submit_character_form", "edit_character_form"] do
     # Revalidate on submit. Only fields declared by CharacterForm are editable.
     changeset = CharacterForm.changeset(%CharacterForm{}, params)
 
     if changeset.valid? do
-      case save_character(socket.assigns, changeset.changes) do
+      case save_character(socket.assigns, changeset.changes, values["pin"]) do
         {:ok, character} ->
           path = "/party-tracker/session/#{character.session_id}/character/#{character.id}"
-          {:noreply, redirect(socket, to: path)}
+
+          {:noreply,
+           redirect(
+             if(socket.assigns.method == :create,
+               do: Play.grant(socket, character),
+               else: socket
+             ),
+             to: path
+           )}
 
         {:error, _} ->
-          {:noreply, assign(socket, :errors, {:error, "Unable to save character. Please try again."})}
+          {:noreply,
+           assign(socket, :errors, {:error, "Unable to save character. Please try again."})}
       end
     else
       {:noreply,
@@ -199,42 +275,9 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
     end
   end
 
-  defp save_character(%{method: :create, session_id: session_id}, attrs) do
-    Character.create(Map.put(attrs, :session_id, session_id))
-  end
+  defp save_character(%{method: :create} = a, attrs, pin),
+    do: Table.create(a.session_id, a.actor, attrs, pin)
 
-  defp save_character(%{method: :edit, character_id: id}, attrs) do
-    Character.update(id, attrs)
-  end
+  defp save_character(%{method: :edit} = a, attrs, _pin),
+    do: Table.character(a.session_id, a.character_id, a.actor, "edit", attrs)
 end
-
-# Character portrait dropdown that works if i want it later
-#                <fieldset class='grid'>
-#                  <details class="dropdown" id="portrait_dropdown">
-#                    <summary><%= Map.get(@form[:character_portrait], :value) || "Select a Portrait" %></summary>
-#                    <ul onclick="document.getElementById('portrait_dropdown').open = false">
-#                      <li phx-click="dropdown" phx-value-class="Bard"><a href="#">Bard</a></li>
-#                      <li phx-click="dropdown" phx-value-class="Barbarian"><a href="#">Barbarian</a></li>
-#                      <li phx-click="dropdown" phx-value-class="Inventor"><a href="#">Inventor</a></li>
-#                    </ul>
-#                  </details>
-#                </fieldset>
-                
-
-
-#  def handle_event("dropdown", %{"class" => class}, socket) do
-#    form_data = socket.assigns.form.params
-#
-#    new_form = Map.merge(form_data, %{"character_portrait"})
-#
-#    form = %CharacterForm{}
-#    |> CharacterForm.changeset(character_form)
-#    |> to_form(action: :validate)
-#
-#    {:noreply, 
-#      socket
-#      |> assign(form: form)
-#    }
-#
-#    {:noreply, socket}
-#  end

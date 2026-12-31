@@ -1,237 +1,251 @@
 defmodule DoodlexWeb.PartyTracker.SessionLive do
-  # In Phoenix v1.6+ apps, the line is typically: use MyAppWeb, :live_view
   use Phoenix.LiveView
-  alias Doodlex.PartyTracker.Session
-  alias Doodlex.PartyTracker.Character
-  alias Doodlex.PartyTracker.Components
-  use DoodlexWeb, :verified_routes
+  alias Doodlex.PartyTracker.Table
+  alias DoodlexWeb.PartyTracker.Play
+  import DoodlexWeb.PartyTracker.Combat
+  defdelegate mount(params, session, socket), to: Play
+  defdelegate handle_event(event, params, socket), to: Play
+  defdelegate handle_info(message, socket), to: Play
 
   def render(assigns) do
     ~H"""
-    <div>
-      <style>
-        <%= "#session-#{@session.id} {" %>
-          .popover-btn  {
-            border: 1px solid gray;
-            cursor: pointer;
-            appearance: none;
-            background-color: inherit;
-            margin: 0;
-            padding: 4px; 
-          }
-          .session-header {
-            display: flex;
-            justify-content: space-between;
-          }
-          .character-img-tray {
-            width: 400px; 
-            height:300px;
-            background-color: #f0ecec;
-          }
-          .character-img-tray {
-            width: 400px; 
-            height:300px;
-            background-color: #f0ecec;
-          }
-          @media (max-width: 450px) {
-            .character-img-tray {
-              width:312px; 
-            }
-          }
-          .character-img-tray img {
-            height:100%; 
-            width:100%;
-            object-fit: contain;
-          }
-          .character-card {
-            margin-left: 20px;
-            margin-right: 20px;
-          }
-          .characters {
-            display: flex;
-            flex-wrap: wrap;
-            margin: 8px;
-            justify-content: center;
-            max-width:2200px;
-          }
-          .character-card-header {
-            display: flex;
-            justify-content: space-between;
-          }
-          .hp-btn {
-            position: absolute;
-            width: 400px;
-            padding: 4px;
-            display: flex;
-            justify-content: space-between;
-          }
-          @media (max-width: 450px) {
-            .hp-btn {
-              width:312px; 
-            }
-          }
-        }
-      </style>
-      <div id={"session-#{@session.id}"}>
-        <main class="container my-8">
-          <section>
-            <div class="session-header mb-4">
-              <h3 class="mt-3">{@session.name}</h3>
-              <details class="dropdown mb-0">
-                <summary role="button" class="outline">
-                  <img src={~p"/images/wrench.svg"} width="32px" height="32px" />
-                </summary>
-                <ul style="transform: translateX(-75px);">
-                  <li>
-                    <a href={"/party-tracker/session/#{@session.id}/character/create"}>Create Character</a>
-                  </li>
-                  <%= if @is_super do %>
-                    <li><a href={"/party-tracker/session/#{@session.id}/edit"}>Edit Session</a></li>
-                  <% end %>
-                  <li>
-                    <a href={"/party-tracker/session/#{@session.id}"}>Alias: {@session.alias}</a>
-                  </li>
-                </ul>
-              </details>
-            </div>
-            <p>{@session.description}</p>
-          </section>
-        </main>
-        <div class="characters">
-          <%= for character <- @characters do %>
-            <article class="character-card">
-              <header class="character-card-header">
-                <div class="flex justify-center items-center">
-                  <b>{"#{character.character_name} - #{character.character_heritage} #{character.character_class} #{character.character_level}"}</b>
-                </div>
-                <details class="dropdown mb-0" id={"character-dropdown-#{character.id}"}>
-                  <summary role="button" class="outline p-1">...</summary>
-                  <ul
-                    style="transform: translateX(-75px);"
-                    onclick={"document.getElementById('character-dropdown-#{character.id}').open = false"}
-                  >
-                    <li>
-                      <a href={"/party-tracker/session/#{@session.id}/character/#{character.id}"}>Go to Character</a>
-                    </li>
-                    <li>
-                      <a href={"/party-tracker/session/#{@session.id}/character/edit/#{character.id}"}>Edit Character</a>
-                    </li>
-                    <li>
-                      <a href="#" phx-click="toggle-hp-buttons" phx-value-id={character.id}>Toggle HP Buttons</a>
-                    </li>
-                  </ul>
-                </details>
-              </header>
-              <div class="flex justify-between">
-                <p>AC: {character.character_ac |> Integer.to_string()}</p>
-                <p>CDC: {character.character_cdc |> Integer.to_string()}</p>
-              </div>
-              <div class="character-img-tray mb-2">
-                <%= if Enum.member?(@show_hp_btns, character.id) do %>
-                  <div class="hp-btn">
-                    <div>
-                      <button
-                        style="background-color:#a60808"
-                        phx-click="update-hp"
-                        phx-value-update="-1"
-                        phx-value-id={character.id}
-                      >-1</button>
-                      <button
-                        style="background-color:#a60808"
-                        phx-click="update-hp"
-                        phx-value-update="-5"
-                        phx-value-id={character.id}
-                      >-5</button>
-                      <button
-                        style="background-color:#a60808"
-                        phx-click="update-hp"
-                        phx-value-update="-10"
-                        phx-value-id={character.id}
-                      >-10</button>
-                    </div>
-                    <div>
-                      <button phx-click="update-hp" phx-value-update="1" phx-value-id={character.id}>+1</button>
-                      <button phx-click="update-hp" phx-value-update="5" phx-value-id={character.id}>+5</button>
-                      <button phx-click="update-hp" phx-value-update="10" phx-value-id={character.id}>+10</button>
-                    </div>
-                  </div>
-                <% end %>
-                <img class="character_picture" src={character.character_picture} />
-              </div>
-              <.live_component
-                module={Components.Healthbar}
-                id={"#{character.id}-hp"}
-                current_hp={character.character_current_hp}
-                max_hp={character.character_max_hp}
-              />
-            </article>
-          <% end %>
-        </div>
+    <main class="container party my-8">
+      <div class="session-header between">
+        <h2>{@session.name}</h2>
+        <details class="dropdown">
+          <summary role="button" class="outline">Session</summary>
+          <ul>
+            <li :if={Table.create?(@session, @actor)}>
+              <a href={@path<>"/character/create"}>Create Character</a>
+            </li>
+            <li :if={@actor.gm && !@session.archived}><a href={@path<>"/edit"}>Edit Session</a></li>
+            <li><a href="/party-tracker">Switch campaign</a></li>
+          </ul>
+        </details>
       </div>
-      <script>
-        localStorage.setItem("recentSession", JSON.stringify({
-          id: "<%= @session.id %>",
-          name: "<%= @session.name %>",
-        }))
-      </script>
-    </div>
+      <p>{@session.description}</p>
+      <p :if={@notice} role="alert">{@notice}</p>
+      <div class="between">
+        <strong>{if @session.archived,
+          do: "Archived · read only",
+          else:
+            %{
+              "open" => "Open",
+              "protected" => "Protected",
+              "gm" => "GM controlled",
+              "spectator" => "Spectator"
+            }[@session.mode]}</strong>
+        <small>{length(@online)} online · {Enum.join(@online, ", ")}</small>
+      </div>
+      <p :if={@session.mode == "protected" && !@session.archived}>
+        <small>Claim an available character with a PIN to control it. Everyone with the link can still read sheets and notes.</small>
+      </p>
+      <div class="party-tools">
+        <details id="invite-panel" phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}>
+          <summary>Invite &amp; presence</summary>
+          <div
+            id="invite"
+            phx-hook="Invite"
+            data-path={@path}
+            data-id={@session.id}
+            data-name={@session.name}
+            data-archived={to_string(@session.archived)}
+          >
+            <img width="180" alt="Invitation QR code" />
+            <p>Alias <b>{@session.alias}</b></p>
+            <button type="button" data-copy="url">Copy invitation link</button>
+            <button type="button" data-copy="alias">Copy alias</button>
+            <button type="button" data-copy="qr">Copy QR code</button>
+            <output></output>
+          </div>
+          <form class="inline-party" phx-submit="nickname">
+            <input
+              name="name"
+              aria-label="Display name"
+              maxlength="40"
+              placeholder="Display name"
+              required
+            /><button>Set name</button>
+          </form>
+        </details>
+        <details id="journal-panel" phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}>
+          <summary>Party journal</summary>
+          <form phx-submit="journal">
+            <label :for={k <- ~w(objectives reminders notes)}>
+              {String.capitalize(k)}
+              <textarea name={k} maxlength="4000" readonly={!Table.contribute?(@session, @actor)}>{@session.board[k]}</textarea>
+            </label>
+            <button :if={Table.contribute?(@session, @actor)}>Save journal</button>
+          </form>
+        </details>
+        <details id="inventory-panel" phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}>
+          <summary>Party inventory</summary>
+          <p :for={{item, n} <- @session.board["inventory"] || %{}}>{item} × {n}</p>
+          <form :if={Table.contribute?(@session, @actor)} phx-submit="inventory">
+            <label>Gold, equipment or loot<input
+              name="item"
+              placeholder="Gold"
+              maxlength="80"
+              required
+            /></label>
+            <label>New quantity (0 removes)<input
+              type="number"
+              min="0"
+              max="99999999"
+              name="quantity"
+              required
+            /></label>
+            <button>Set quantity</button>
+          </form>
+        </details>
+        <details id="activity-panel" phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}>
+          <summary>Activity history</summary>
+          <p :for={entry <- @session.board["history"] || []}>
+            <small>{entry["time"]} {if entry["round"], do: "· Round #{entry["round"]}"}</small><br />{entry[
+              "text"
+            ]}
+          </p>
+        </details>
+        <details
+          :if={Table.create?(@session, @actor)}
+          id="import-panel"
+          phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+        >
+          <summary>Import character</summary>
+          <form id="import-character" phx-hook="ImportCharacter">
+            <input type="file" accept=".json,application/json" aria-label="Character JSON" required />
+            <input
+              :if={@session.mode == "protected"}
+              type="password"
+              name="pin"
+              placeholder="New PIN"
+              pattern="[0-9]{4,8}"
+              required={!@actor.gm}
+            />
+            <button>Import JSON</button>
+            <output></output>
+          </form>
+        </details>
+        <details
+          :if={@bin != [] && Table.create?(@session, @actor)}
+          id="bin-panel"
+          phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+        >
+          <summary>Recycle bin ({length(@bin)})</summary>
+          <div :for={c <- @bin}>
+            <b>{c.character_name}</b>
+            <.claim c={c} actor={@actor} session={@session} />
+            <button :if={Table.editable?(@session, c, @actor)} phx-click="restore" phx-value-id={c.id}>Restore</button>
+          </div>
+        </details>
+        <details
+          :if={@actor.gm}
+          id="gm-panel"
+          phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+        >
+          <summary>GM settings</summary>
+          <form :if={!@session.archived} phx-submit="mode">
+            <p>
+              <small>Open lets guests run combat. Protected limits edits to claimed sheets. GM controlled lets guests edit only the journal and inventory. Spectator gives guests read-only access.</small>
+            </p>
+            <select name="mode" aria-label="Access">
+              <option
+                :for={
+                  {mode, label} <- [
+                    {"open", "Open"},
+                    {"protected", "Protected by PIN"},
+                    {"gm", "GM controlled"},
+                    {"spectator", "Spectator"}
+                  ]
+                }
+                value={mode}
+                selected={mode == @session.mode}
+              >
+                {label}
+              </option>
+            </select>
+            <button>Save access</button>
+          </form>
+          <p>
+            <small>Duplicates start with the active roster, no PINs and an empty journal, inventory and history.</small>
+          </p>
+          <form phx-submit="copy">
+            <input name="alias" placeholder="New alias" aria-label="New alias" required />
+            <button>Duplicate session</button>
+          </form>
+          <button phx-click={if @session.archived, do: "unarchive", else: "archive"} class="outline">{if @session.archived,
+            do: "Restore session",
+            else: "Archive session"}</button>
+        </details>
+      </div>
+      <div class="inline-party">
+        <strong :if={@session.board["round"]}>Round {@session.board["round"]}</strong>
+        <button :if={Table.shared?(@session, @actor) && @characters != []} phx-click="next">{if @session.board[
+                                                                                                  "turn"
+                                                                                                ],
+                                                                                                do:
+                                                                                                  "Next turn",
+                                                                                                else:
+                                                                                                  "Start encounter"}</button>
+        <button
+          :if={Table.shared?(@session, @actor) && @session.board["round"]}
+          class="outline"
+          phx-click="end"
+        >End encounter</button>
+      </div>
+      <p :if={@characters == []}>
+        No characters yet.
+        <span :if={Table.create?(@session, @actor)}>Use Session to create one or import a JSON file.</span>
+      </p>
+      <.conditions />
+      <section class="party-cards">
+        <.card
+          :for={c <- @characters}
+          c={c}
+          editable={Table.editable?(@session, c, @actor)}
+          expanded={MapSet.member?(@expanded, to_string(c.id))}
+          session={@session}
+          actor={@actor}
+          path={@path}
+        />
+      </section>
+    </main>
     """
   end
 
-  def mount(%{"session_id" => id}, _session, socket) do
-    case Session.get(id) do
-      %Session{} = session ->
-        if connected?(socket), do: Character.subscribe(session.id)
-        user = socket.assigns.current_user
-
-        {:ok,
-         assign(socket,
-           session: session,
-           characters: Character.get_by_session(session.id),
-           is_super: user && user.super_user,
-           show_hp_btns: []
-         )}
-
-      nil ->
-        {:ok, redirect(socket, to: "/party-tracker")}
-    end
+  defp card(assigns) do
+    ~H"""
+    <article
+      id={"card-#{@c.id}"}
+      class={["character-card", @session.board["turn"] == @c.id && "active-turn"]}
+    >
+      <mark :if={@session.board["turn"] == @c.id}>Current turn</mark>
+      <div class="between">
+        <b>{@c.character_name}</b>
+        <details class="dropdown">
+          <summary role="button" class="outline">Actions</summary>
+          <ul>
+            <li><a href={"#{@path}/character/#{@c.id}"}>Go to Character</a></li>
+            <li :if={@editable}><a href={"#{@path}/character/edit/#{@c.id}"}>Edit Character</a></li>
+            <li :if={@editable}>
+              <a href="#" phx-click="toggle" phx-value-id={@c.id}>Toggle HP Buttons</a>
+            </li>
+          </ul>
+        </details>
+      </div>
+      <a href={"#{@path}/character/#{@c.id}"}><img
+        class="portrait"
+        src={@c.character_picture}
+        alt={@c.character_name}
+        referrerpolicy="no-referrer"
+      /></a>
+      <.stats c={@c} />
+      <.claim session={@session} actor={@actor} c={@c} />
+      <button :if={@editable} class="outline" phx-click="toggle" phx-value-id={@c.id}>{if @expanded,
+        do: "Hide controls",
+        else: "HP & combat"}</button>
+      <.controls :if={@editable && @expanded} c={@c} detail={false} />
+    </article>
+    """
   end
-
-  def handle_info({:character_changed, _id}, socket), do: {:noreply, refresh(socket)}
-
-  defp refresh(socket) do
-    characters = Character.get_by_session(socket.assigns.session.id)
-    ids = Enum.map(characters, & &1.id)
-
-    assign(socket,
-      characters: characters,
-      show_hp_btns: Enum.filter(socket.assigns.show_hp_btns, &(&1 in ids))
-    )
-  end
-
-  def handle_event("toggle-hp-buttons", %{"id" => raw_id}, socket) do
-    case Enum.find(socket.assigns.characters, &(to_string(&1.id) == raw_id)) do
-      nil ->
-        {:noreply, socket}
-
-      %{id: id} ->
-        shown = socket.assigns.show_hp_btns
-        buttons = if id in shown, do: List.delete(shown, id), else: [id | shown]
-        {:noreply, assign(socket, show_hp_btns: buttons)}
-    end
-  end
-
-  def handle_event("update-hp", %{"update" => delta, "id" => raw_id}, socket)
-      when is_binary(raw_id) and is_binary(delta) do
-    with {id, ""} <- Integer.parse(raw_id),
-         {change, ""} <- Integer.parse(delta),
-         true <- Enum.any?(socket.assigns.characters, &(&1.id == id)) do
-      Character.update_hp(id, change)
-      {:noreply, refresh(socket)}
-    else
-      _ -> {:noreply, socket}
-    end
-  end
-
-  def handle_event(_event, _params, socket), do: {:noreply, socket}
 end

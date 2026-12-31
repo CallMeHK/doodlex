@@ -31,3 +31,13 @@ Doodlex.PartyTrackerFixtures.session_fixture(%{name: "Southbound", alias: "south
 
 Doodlex.PartyTrackerFixtures.session_fixture(%{name: "Westbound", alias: "west"})
 |> Doodlex.PartyTrackerFixtures.character_fixture()
+
+for name <- ~w(battle vault portraits source) do
+  s = Doodlex.PartyTrackerFixtures.session_fixture(%{name: name, alias: name})
+  if name != "portraits", do: Doodlex.PartyTrackerFixtures.character_fixture(s)
+
+  if name == "vault" do
+    {:ok, _} =
+      Doodlex.PartyTracker.Table.manage(s.id, %{gm: true}, "mode", %{"mode" => "protected"})
+  end
+end

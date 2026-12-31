@@ -31,6 +31,10 @@ defmodule DoodlexWeb.PartyTracker.AllSessionsLive do
         </table>
       </section>
       <section>
+        <details :if={@archived != []}>
+          <summary>Archived sessions</summary>
+          <p :for={s <- @archived}><a href={"/party-tracker/session/#{s.id}"}>{s.name}</a></p>
+        </details>
         <h2>All Characters</h2>
       </section>
       <section id="characters">
@@ -61,10 +65,18 @@ defmodule DoodlexWeb.PartyTracker.AllSessionsLive do
     """
   end
 
+  def mount(_, _, %{assigns: %{current_user: user}} = socket)
+      when not is_map(user) or user.super_user != true, do: {:ok, redirect(socket, to: "/")}
+
   def mount(_params, _session, socket) do
+    {archived, active} = Enum.split_with(Session.all(), & &1.archived)
+    ids = MapSet.new(active, & &1.id)
+
     {:ok,
-     socket
-     |> assign(sessions: Session.all())
-     |> assign(characters: Character.all())}
+     assign(socket,
+       sessions: active,
+       archived: archived,
+       characters: Enum.filter(Character.all(), &MapSet.member?(ids, &1.session_id))
+     )}
   end
 end

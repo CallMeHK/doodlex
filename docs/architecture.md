@@ -21,44 +21,54 @@
 
 ## Party Tracker
 
-All paths in this table follow `/party-tracker/session`. The [LiveViews](../lib/doodlex_web/live/party_tracker) call [Session and Character](../lib/doodlex/party_tracker) directly. These modules own both Ecto schemas and Repo operations.
+All paths in this table follow `/party-tracker/session`. The [LiveViews](../lib/doodlex_web/live/party_tracker) use [Play](../lib/doodlex_web/live/party_tracker/play.ex) for connected roster and detail events, [Table](../lib/doodlex/party_tracker/table.ex) for scoped writes and [Sheet](../lib/doodlex/party_tracker/sheet.ex) for combat and portable character data.
 
 | Suffix | Handler | HTTP access |
 | --- | --- | --- |
 | `/create`, `/:session_id/edit` | CreateSessionLive, embedded SessionForm | Superuser |
-| `/all` | AllSessionsLive loads all sessions and all characters | Superuser |
+| `/all` | AllSessionsLive separates archived campaigns and lists active characters | Superuser |
 | `/:session_id` | SessionLive roster and HP controls | Public |
 | `/:session_id/character/create`, `/:session_id/character/edit/:id` | CreateCharacterLive, embedded CharacterForm | Public |
 | `/:session_id/character/:id` | ViewCharacterLive, HP and delete dialog | Public |
 
-Keep the literal routes ahead of overlapping parameters. Both edit routes use `:method` and only match `"edit"` specially in mount. The session admin scope uses `require_super_user` on HTTP but its mount hook only loads the user. Revisit mount and event authorization together when changing privileges.
+Keep the literal routes ahead of overlapping parameters. Both edit routes use `:method` and only match `"edit"` specially in mount. The session admin scope checks superuser access in the HTTP pipeline and in LiveView mounts.
 
-### Join and edit
+### Sharing and permissions
 
-1. PartyTrackerLive validates an AliasForm. Submit calls `Session.get_by_alias/1`, waits 1.5 seconds and redirects to the UUID URL or displays an error. A direct session link skips alias lookup. SessionLive stores the recent ID and name in browser localStorage under `recentSession`. The landing page reads that entry into its recent-session link.
-2. SessionLive fetches the session and its characters. Session create/edit returns to the roster. Character create/edit converts numeric form values and redirects to detail. Creation injects the session ID and defaults current HP to maximum unless supplied. Delete removes the character and navigates to the roster.
-3. Session, character and join handlers validate the submitted fields even if no change event arrived. Mounted IDs determine the edit target. Missing sessions and invalid character links redirect to the tracker. If a peer deletes the character, an open detail view returns to the roster.
+The UUID link and alias grant read access to the roster, active character sheets, notes and exports. Treat them as shared information. A GM is a site superuser. GMs choose access under **GM settings**. Changes apply to connected views. Table checks the current mode, session and character inside an immediate SQLite transaction before every mutation.
 
-### Live roster and HP synchronization
+| Mode | Guest access |
+| --- | --- |
+| Open (default) | Manage characters, run encounters and edit the journal and inventory. |
+| Protected | Claim unclaimed characters with a 4–8 digit PIN. A matching PIN permits editing that character. Guests can create characters and contribute to the journal and inventory. GMs advance turns and can clear lost PINs. |
+| GM controlled | Contribute to the journal and inventory. Only GMs manage characters and turns. |
+| Spectator | View only. |
 
-- Connected roster and detail views subscribe to `session:<uuid>`. Successful character creates, edits, deletions and HP changes publish `{:character_changed, id}` through Phoenix PubSub, excluding the sender. Peers load current data so late notifications cannot overwrite a newer value. Detail views ignore unrelated IDs.
-- The roster accepts `id` and `update` for a mounted character. Detail accepts `value` for its own character. Both senders refresh their own state. The [health bar](../lib/doodlex_web/live/party_tracker/components/health_bar_live_component.ex) renders the current ratio directly.
-- `Character.update_hp/2` adds and clamps in a single SQLite update that returns the row. Edits take an immediate transaction before reading HP and clamp current HP to the new maximum. Raising the maximum preserves current HP.
+Archived campaigns are read-only for everyone. GMs can restore them from **All Sessions** or duplicate a campaign with a fresh alias. Copies retain the active roster and mode and start with empty history, journal, inventory and claims. Character deletion moves a sheet to the session recycle bin. Restoration follows character editing permissions.
+
+PIN hashes use bcrypt. The server reserves a three-second retry window per character. An encrypted, session-scoped grant in browser sessionStorage permits reconnecting for up to twelve hours. Clearing the PIN invalidates the grant. These controls limit edits. Anyone with access can claim an unclaimed sheet.
+
+### Roster and character data
+
+- [Browser hooks](../assets/js/party.js) remember up to ten campaigns in localStorage under `campaigns`, with fallback to the old `recentSession` entry. The invite panel generates the QR locally using vendored qrcode-generator 2.0.4. Phoenix Presence tracks connected roster and detail tabs on `players:<uuid>`. Display names are self-reported.
+- Character creation accepts a picture URL, a built-in SVG or a local photo. The browser resizes uploads to fit 256 × 256 and stores a JPEG data URL in the existing picture field. Version 1 JSON exports include sheet data and portrait, excluding IDs, PINs and undo. Import validates fields and binds the new character to the destination session.
+- Roster and detail subscribe to `session:<uuid>`. Successful transactions broadcast `{:character_changed, id}` or `:board_changed` after commit. Peers reload current state, and the sender refreshes directly. Open detail views redirect on deletion.
+- Quick HP buttons and custom amounts use the same rules. Temporary HP takes damage first and keeps the larger of two grants. Healing stops at maximum HP and clears death saves above zero. One undo per character restores HP, temporary HP and saves. Editing maximum HP invalidates undo and clamps current HP.
+- Initiative sorts descending with character ID as the tie-breaker. Advancing past the final character starts a new round. The board keeps the latest 100 activity entries. Inventory quantities are absolute and zero removes an item.
 
 ## SQLite and identity
 
-[Seven migrations](../priv/repo/migrations) create four application tables. Campaign sessions and authentication sessions are independent.
+[Migrations](../priv/repo/migrations) create four application tables. Campaign sessions and authentication sessions are independent.
 
 | Table | Storage and assumptions |
 | --- | --- |
 | `users` | Unique case-insensitive email, bcrypt hash, confirmation time and `super_user` default false. |
 | `users_tokens` | User FK with cascade delete, unique context/token pair, recipient and insertion time. [UserToken](../lib/doodlex/accounts/user_token.ex) allows 60 days for sessions, one day for password reset, seven days for confirmation and email change. |
-| `sessions` | UUID primary key, name, description and alias. Session writes serialize alias checks and saves in an immediate SQLite transaction. Aliases are required and case-sensitive. The legacy schema allows duplicates, so use the Session module for writes. Ambiguous aliases fail lookup until a GM renames them. UUID links still work. |
-| `characters` | Integer primary key, name, class, heritage, picture URL, level, current/max HP, AC and CDC. Schema requires binary session ID. Migration uses nullable `references(:sessions)` without explicit UUID type or cascade. Character name has a changeset constraint annotation but no matching unique index. Max HP must be positive for the health bar division. |
+| `sessions` | UUID primary key, name, description, alias, mode, archive flag and JSON board. Session writes serialize alias checks and saves in an immediate SQLite transaction. Aliases are required and case-sensitive. The legacy schema allows duplicates, so use the Session module for writes. Ambiguous aliases fail lookup until a GM renames them. UUID links still work. |
+| `characters` | Integer primary key, name, class, heritage, portrait, level, current/max HP, AC, CDC, JSON sheet, soft-delete flag, PIN hash and retry timestamp. Schema requires binary session ID. Migration uses nullable `references(:sessions)` without explicit UUID type or cascade. Character name has a changeset constraint annotation but no matching unique index. Max HP must be positive for the health bar division. |
 
 [Accounts](../lib/doodlex/accounts.ex) handles registration, credentials and token workflows. UserSessionController hands successful password checks to [UserAuth](../lib/doodlex_web/user_auth.ex), which renews the session and optionally writes a signed remember-me cookie. Logout deletes the session token and disconnects the live socket. UserNotifier uses Doodlex.Mailer.
 
 ## Known gaps to account for
 
-- There is no campaign membership or character owner table. Anyone with a session link can access character actions. Detail and edit check the character's session ID. Roster HP updates require an ID in the mounted roster. Establish intended permissions before changing shared access.
 - Public registration is disabled. Login and recovery pages omit registration links. Account creation is still available through the Accounts context. GMs have quick links for creating and listing sessions. Create characters from a specific roster.

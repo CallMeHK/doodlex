@@ -78,11 +78,14 @@ defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
     assign(socket, :form, to_form(changeset))
   end
 
+  def mount(_, _, %{assigns: %{current_user: user}} = socket)
+      when not is_map(user) or user.super_user != true, do: {:ok, redirect(socket, to: "/")}
+
   def mount(%{"method" => "edit", "session_id" => session_id}, _session, socket) do
     maybe_session = Session.get(session_id)
 
     case maybe_session do
-      %Session{name: name, description: description, alias: alias} ->
+      %Session{archived: false, name: name, description: description, alias: alias} ->
         {:ok,
          socket
          |> assign(:errors, {:no_submit, ""})

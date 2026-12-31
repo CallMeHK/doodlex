@@ -6,6 +6,7 @@
 
 # General application configuration
 import Config
+config :phoenix, :filter_parameters, ["password", "pin", "party_grant"]
 
 config :doodlex,
   ecto_repos: [Doodlex.Repo],
