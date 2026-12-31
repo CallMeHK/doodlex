@@ -1,6 +1,6 @@
 defmodule DoodlexWeb.PartyTracker.ViewCharacterLive do
   use Phoenix.LiveView
-  alias Doodlex.PartyTracker.Table
+  alias Doodlex.PartyTracker.{Table, Revision}
   alias DoodlexWeb.PartyTracker.Play
   import DoodlexWeb.PartyTracker.Combat
   alias Phoenix.LiveView.JS
@@ -9,9 +9,13 @@ defmodule DoodlexWeb.PartyTracker.ViewCharacterLive do
   defdelegate handle_info(message, socket), to: Play
 
   def render(assigns) do
+    revision = Revision.of(Revision.notes(assigns.character))
+
     assigns =
       assign(assigns,
         c: assigns.character,
+        revision: revision,
+        conflict: assigns.bio_draft && assigns.bio_draft["revision"] != revision,
         editable: Table.editable?(assigns.session, assigns.character, assigns.actor)
       )
 
@@ -85,11 +89,24 @@ defmodule DoodlexWeb.PartyTracker.ViewCharacterLive do
             />
             <button>Add counter</button>
           </form>
-          <form phx-submit="bio">
-            <label>Background<textarea name="background" maxlength="4000" readonly={!@editable}>{@c.sheet["background"]}</textarea></label>
-            <label>Character notes<textarea name="notes" maxlength="4000" readonly={!@editable}>{@c.sheet["notes"]}</textarea></label>
-            <button :if={@editable}>Save notes</button>
-          </form>
+          <div id={"notes-#{if @bio_draft, do: @bio_draft["revision"], else: @revision}"}>
+            <form id="character-notes" method="post" phx-submit="bio" phx-change="draft-bio">
+              <input
+                type="hidden"
+                name="revision"
+                value={if @bio_draft, do: @bio_draft["revision"], else: @revision}
+              />
+              <div :if={@conflict} role="alert">
+                Another player saved changes. Copy your draft before reloading.
+                <p>Saved background · {@c.sheet["background"]}</p>
+                <p>Saved notes · {@c.sheet["notes"]}</p>
+                <button type="button" phx-click="discard-bio">Discard draft and reload</button>
+              </div>
+              <label>Background<textarea name="background" maxlength="4000" readonly={!@editable}>{(@bio_draft || @c.sheet)["background"]}</textarea></label>
+              <label>Character notes<textarea name="notes" maxlength="4000" readonly={!@editable}>{(@bio_draft || @c.sheet)["notes"]}</textarea></label>
+              <button :if={@editable} disabled={@conflict}>Save notes</button>
+            </form>
+          </div>
         </article>
       </section>
       <dialog :if={@editable} id="delete-character-modal">

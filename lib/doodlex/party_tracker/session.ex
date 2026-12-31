@@ -3,7 +3,7 @@ defmodule Doodlex.PartyTracker.Session do
   import Ecto.Changeset
   import Ecto.Query, only: [from: 2]
   alias Doodlex.Repo
-  alias Doodlex.PartyTracker.Session
+  alias Doodlex.PartyTracker.{Session, Events, Revision}
 
   @primary_key {:id, :binary_id, autogenerate: true}
 
@@ -25,25 +25,40 @@ defmodule Doodlex.PartyTracker.Session do
   end
 
   def create(attrs) do
-    save(%Session{}, attrs)
+    save(nil, attrs, nil)
   end
 
   # Serialize the uniqueness check with the write, including competing GM tabs.
   # Legacy duplicates remain reachable by UUID and can be renamed independently.
-  defp save(session, attrs) do
-    Repo.transact(
-      fn ->
-        if session.id && get(session.id).archived do
-          {:error, "Archived session"}
-        else
-          session
-          |> changeset(attrs)
-          |> unsafe_validate_unique(:alias, Repo)
-          |> Repo.insert_or_update()
-        end
-      end,
-      mode: :immediate
-    )
+  defp save(id, attrs, revision) do
+    result =
+      Repo.transact(
+        fn ->
+          s = if id, do: get(id), else: %Session{}
+
+          cond do
+            is_nil(s) ->
+              {:error, "Session not found"}
+
+            s.archived ->
+              {:error, "Archived session"}
+
+            true ->
+              with :ok <- if(id, do: Revision.check(Revision.metadata(s), revision), else: :ok) do
+                s
+                |> changeset(attrs)
+                |> unsafe_validate_unique(:alias, Repo)
+                |> Repo.insert_or_update()
+              end
+          end
+        end,
+        mode: :immediate
+      )
+
+    with {:ok, s} <- result do
+      Events.publish(s.id, {if(id, do: :session_updated, else: :session_created), nil})
+      {:ok, s}
+    end
   end
 
   def get(id) do
@@ -66,13 +81,5 @@ defmodule Doodlex.PartyTracker.Session do
     |> Repo.all()
   end
 
-  def update(id, attrs) do
-    case get(id) do
-      %Session{} = session ->
-        save(session, attrs)
-
-      nil ->
-        {:error, "Session not found"}
-    end
-  end
+  def update(id, attrs, revision), do: save(id, attrs, revision)
 end

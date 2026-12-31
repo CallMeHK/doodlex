@@ -1,7 +1,7 @@
 defmodule DoodlexWeb.PartyTracker.AllSessionsLive do
   # In Phoenix v1.6+ apps, the line is typically: use MyAppWeb, :live_view
   use Phoenix.LiveView
-  alias Doodlex.PartyTracker.Session
+  alias Doodlex.PartyTracker.{Session, Events}
   alias Doodlex.PartyTracker.Character
 
   def render(assigns) do
@@ -69,14 +69,15 @@ defmodule DoodlexWeb.PartyTracker.AllSessionsLive do
       when not is_map(user) or user.super_user != true, do: {:ok, redirect(socket, to: "/")}
 
   def mount(_params, _session, socket) do
-    {archived, active} = Enum.split_with(Session.all(), & &1.archived)
-    ids = MapSet.new(active, & &1.id)
+    if connected?(socket), do: Events.subscribe_index()
+    {:ok, load(socket)}
+  end
 
-    {:ok,
-     assign(socket,
-       sessions: active,
-       archived: archived,
-       characters: Enum.filter(Character.all(), &MapSet.member?(ids, &1.session_id))
-     )}
+  def handle_info({:party, _, _, _}, socket), do: {:noreply, load(socket)}
+
+  defp load(socket) do
+    {archived, active} = Enum.split_with(Session.all(), & &1.archived)
+    ids = Enum.map(active, & &1.id)
+    assign(socket, sessions: active, archived: archived, characters: Character.listing(ids))
   end
 end

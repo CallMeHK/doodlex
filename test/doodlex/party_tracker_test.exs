@@ -19,10 +19,10 @@ defmodule Doodlex.PartyTrackerTest do
   test "renaming an alias preserves the shared session link and its roster" do
     session = session_fixture()
     character = character_fixture(session)
-    assert {:error, _} = Session.update(session.id, %{alias: ""})
-    assert Session.get_by_alias(session.alias) == session
+    assert {:error, _} = edit_session(session, %{alias: ""})
+    assert Session.get_by_alias(session.alias) == Session.get(session.id)
 
-    assert {:ok, updated} = Session.update(session.id, %{alias: "new-name"})
+    assert {:ok, updated} = edit_session(session, %{alias: "new-name"})
     assert updated.id == session.id
     assert Session.get_by_alias("new-name") == updated
     assert is_nil(Session.get_by_alias(session.alias))
@@ -34,11 +34,11 @@ defmodule Doodlex.PartyTrackerTest do
     first = session_fixture(%{alias: "shared"})
     # Simulate a pre-existing duplicate without going through the new write guard.
     second = session_fixture()
-    Repo.update!(Ecto.Changeset.change(second, alias: "shared"))
+    second = Repo.update!(Ecto.Changeset.change(second, alias: "shared"))
     assert is_nil(Session.get_by_alias("shared"))
     assert Session.get(first.id) == first
     assert Session.get(second.id).alias == "shared"
-    assert {:ok, _} = Session.update(second.id, %{alias: "separate"})
+    assert {:ok, _} = edit_session(second, %{alias: "separate"})
     assert Session.get_by_alias("shared") == first
   end
 
@@ -59,10 +59,10 @@ defmodule Doodlex.PartyTrackerTest do
     session = session_fixture()
     player = character_fixture(session)
     peer = character_fixture(session, %{character_name: "Fern"})
-    assert {:ok, _} = Character.delete(player.id)
+    assert {:ok, _} = delete_character(player)
 
-    assert {:error, _} = Character.update(player.id, %{character_name: "Fox"})
-    assert {:error, _} = Character.update_hp(player.id, -5)
+    assert {:error, _} = edit_character(player, %{character_name: "Fox"})
+    assert {:error, _} = change_hp(player, -5)
     assert Character.get_by_session(session.id) == [peer]
   end
 
@@ -72,7 +72,7 @@ defmodule Doodlex.PartyTrackerTest do
     params = Map.new(character_attrs(session), fn {k, v} -> {to_string(k), to_string(v)} end)
 
     assert {:ok, %Character{character_current_hp: 12, character_max_hp: 12}} =
-             Character.create(params)
+             Doodlex.PartyTracker.Table.create(session.id, %{gm: false}, params, nil)
 
     assert character_fixture(session, %{character_name: "Ash", character_current_hp: 3}).character_current_hp ==
              3
@@ -95,11 +95,15 @@ defmodule Doodlex.PartyTrackerTest do
 
   @tag priority: :p0
   test "damage and healing accumulate, clamp, and persist after each change" do
-    %{id: id} = character_fixture(session_fixture())
+    player = character_fixture(session_fixture())
 
     for {delta, expected} <- [{-5, 7}, {-10, 0}, {-1, 0}, {5, 5}, {10, 12}, {1, 12}] do
-      assert {:ok, %{character_current_hp: ^expected}} = Character.update_hp(id, delta)
-      assert Character.get(id).character_current_hp == expected
+      case change_hp(player, delta) do
+        {:ok, c} -> assert c.character_current_hp == expected
+        {:error, "No HP change."} -> assert expected in [0, 12]
+      end
+
+      assert Character.get(player.id).character_current_hp == expected
     end
   end
 
@@ -110,14 +114,14 @@ defmodule Doodlex.PartyTrackerTest do
     player = character_fixture(first, %{character_current_hp: 6})
     peer = character_fixture(other)
 
-    assert {:ok, edited} = Character.update(player.id, %{character_name: "River"})
+    assert {:ok, edited} = edit_character(player, %{character_name: "River"})
     assert edited.character_current_hp == 6
     assert Character.get_by_session(first.id) == [edited]
-    assert {:ok, _} = Character.delete(player.id)
+    assert {:ok, _} = delete_character(player)
     assert is_nil(Character.get(player.id))
     assert Character.get_by_session(first.id) == []
     assert Character.get_by_session(other.id) == [peer]
-    assert {:error, _} = Character.delete(player.id)
+    assert {:error, _} = delete_character(player)
   end
 
   @tag priority: :p1
@@ -129,7 +133,7 @@ defmodule Doodlex.PartyTrackerTest do
              Session.create(%{name: "Other", description: "Test", alias: first.alias})
 
     assert errors_on(rejected).alias == ["has already been taken"]
-    assert {:error, rejected} = Session.update(second.id, %{alias: first.alias})
+    assert {:error, rejected} = edit_session(second, %{alias: first.alias})
     assert errors_on(rejected).alias == ["has already been taken"]
     assert Session.get_by_alias(first.alias) == first
     assert Session.get_by_alias(second.alias) == second
@@ -138,17 +142,17 @@ defmodule Doodlex.PartyTrackerTest do
   @tag priority: :p0
   test "changing max HP clamps excess health without healing on an increase" do
     player = character_fixture(session_fixture())
-    assert {:ok, %{character_current_hp: 8}} = Character.update(player.id, %{character_max_hp: 8})
+    assert {:ok, %{character_current_hp: 8}} = edit_character(player, %{character_max_hp: 8})
     assert Character.get(player.id).character_current_hp == 8
 
     assert {:ok, %{character_current_hp: 8}} =
-             Character.update(player.id, %{character_max_hp: 20})
+             edit_character(Character.get(player.id), %{character_max_hp: 20})
   end
 
   @tag priority: :p0
   test "concurrent damage keeps every point and returns each persisted total" do
     player = character_fixture(session_fixture())
-    results = for _ <- 1..8, do: Task.async(fn -> Character.update_hp(player.id, -1) end)
+    results = for _ <- 1..8, do: Task.async(fn -> change_hp(player, -1) end)
     totals = Enum.map(Task.await_many(results), fn {:ok, c} -> c.character_current_hp end)
     assert Enum.sort(totals) == Enum.to_list(4..11)
     assert Character.get(player.id).character_current_hp == 4

@@ -45,11 +45,11 @@ defmodule Doodlex.TableTest do
              Table.board(s.id, @guest, "inventory", %{"item" => "Gold", "quantity" => "2"})
 
     {:ok, _} = Table.manage(s.id, @gm, "archive", %{})
-    assert {:error, _} = Session.update(s.id, %{name: "Renamed"})
+    assert {:error, _} = edit_session(s, %{name: "Renamed"})
     assert {:error, _} = Table.character(s.id, c.id, @gm, "delete", %{})
     assert {:error, _} = Table.board(s.id, @gm, "next", %{})
     {:ok, restored} = Table.manage(s.id, @gm, "unarchive", %{})
-    assert length(restored.board["history"]) == 2
+    assert length(restored.board["history"]) == 3
   end
 
   @tag priority: :p1
@@ -114,7 +114,14 @@ defmodule Doodlex.TableTest do
   } do
     {:ok, _} = act(c, "counter", %{"name" => "2", "type" => "spell", "limit" => "3"})
     {:ok, _} = act(c, "adjust", %{"name" => "Spell slots L2", "by" => "-1"})
-    {:ok, _} = act(c, "bio", %{"background" => "Sage", "notes" => "A clue"})
+
+    {:ok, _} =
+      act(c, "bio", %{
+        "revision" => Doodlex.PartyTracker.Revision.of(%{}),
+        "background" => "Sage",
+        "notes" => "A clue"
+      })
+
     {:ok, _} = hp(c, "damage", 2)
     {:ok, copy} = act(c, "duplicate", %{})
     assert copy.sheet["counters"]["Spell slots L2"] == [2, 3]
@@ -160,5 +167,30 @@ defmodule Doodlex.TableTest do
 
     assert {:error, _} =
              act(c, "counter", %{"type" => "resource", "name" => "Ki", "limit" => "0"})
+  end
+
+  @tag priority: :p0
+  test "only committed changes reach the matching campaign and index events exclude combat", %{
+    s: s,
+    c: c
+  } do
+    alias Doodlex.PartyTracker.Events
+    other = character_fixture(session_fixture())
+    Events.subscribe(s.id)
+    assert {:ok, _} = change_hp(other, -1)
+    assert {:error, _} = Table.character(s.id, other.id, @gm, "delete", %{})
+    assert {:error, _} = change_hp(c, 1)
+    refute_received {:party, _, _, _}
+
+    Events.subscribe_index()
+    sid = s.id
+    cid = c.id
+    assert {:ok, _} = change_hp(c, -2)
+    assert_received {:party, :character_updated, ^sid, ^cid}
+    refute_received {:party, _, _, _}
+    assert {:ok, _} = edit_character(c, %{character_name: "River"})
+    assert_received {:party, :profile_updated, ^sid, ^cid}
+    assert_received {:party, :profile_updated, ^sid, ^cid}
+    assert Character.get(cid).character_current_hp == 10
   end
 end

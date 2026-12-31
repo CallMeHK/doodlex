@@ -3,7 +3,7 @@ defmodule Doodlex.PartyTracker.Table do
   import Ecto.Query
   import Ecto.Changeset, only: [change: 2]
   alias Doodlex.Repo
-  alias Doodlex.PartyTracker.{Session, Character, Sheet}
+  alias Doodlex.PartyTracker.{Session, Character, Sheet, Events, Revision}
 
   def gm?(%{gm: true}), do: true
   def gm?(_), do: false
@@ -45,9 +45,14 @@ defmodule Doodlex.PartyTracker.Table do
 
     case result do
       {:ok, {value, event}} ->
-        if event,
-          do: Phoenix.PubSub.broadcast_from(Doodlex.PubSub, self(), "session:#{id}", event)
+        # Copies belong to the newly created session.
+        sid =
+          case value do
+            %Session{id: sid} -> sid
+            %Character{session_id: sid} -> sid
+          end
 
+        Events.publish(sid, event)
         {:ok, value}
 
       error ->
@@ -66,7 +71,7 @@ defmodule Doodlex.PartyTracker.Table do
     Repo.update!(change(s, board: Map.put(board, "history", log)))
   end
 
-  defp saved(s, c, msg) do
+  defp saved(s, c, msg, kind) do
     board =
       if c.deleted and s.board["turn"] == c.id do
         case Character.get_by_session(s.id) do
@@ -82,16 +87,18 @@ defmodule Doodlex.PartyTracker.Table do
       end
 
     record(s, board, "#{c.character_name} · #{msg}")
-    {:ok, c, {:character_changed, c.id}}
+    {:ok, c, {kind, c.id}}
   end
 
   defp valid_pin?(pin),
     do: is_binary(pin) and byte_size(pin) in 4..8 and Regex.match?(~r/\A[0-9]+\z/, pin)
 
-  defp find(s, id) do
+  defp find(s, id), do: lookup(s.id, id)
+
+  def lookup(sid, id) do
     case Ecto.Type.cast(:integer, id) do
       {:ok, n} when n in 1..9_223_372_036_854_775_807 ->
-        Repo.get_by(Character, session_id: s.id, id: n)
+        Repo.get_by(Character, session_id: sid, id: n)
 
       _ ->
         nil
@@ -121,7 +128,7 @@ defmodule Doodlex.PartyTracker.Table do
             with true <- s.mode == "protected" and not s.archived,
                  %{pin_hash: nil, deleted: false} = fresh <- find(s, c.id),
                  {:ok, updated} <- Repo.update(change(fresh, pin_hash: hash)) do
-              {:ok, updated, {:character_changed, c.id}}
+              {:ok, updated, {:claim_updated, c.id}}
             end
           end)
 
@@ -146,7 +153,7 @@ defmodule Doodlex.PartyTracker.Table do
            true <- s.mode != "protected" or gm?(a) or is_binary(hash),
            {:ok, c} <-
              Sheet.new(attrs, s.id, sheet, if(s.mode == "protected", do: hash)) |> Repo.insert() do
-        saved(s, c, "joined the party")
+        saved(s, c, "joined the party", :character_created)
       end
     end)
   end
@@ -157,26 +164,31 @@ defmodule Doodlex.PartyTracker.Table do
            true <- editable?(s, c, a),
            true <- action == "release" or c.deleted == (action == "restore"),
            {:ok, updated, msg} <- modify(c, a, action, params) do
-        saved(s, updated, msg)
+        kind =
+          case action do
+            "duplicate" -> :character_created
+            "delete" -> :character_deleted
+            "restore" -> :character_restored
+            "edit" -> :profile_updated
+            "release" -> :claim_updated
+            _ -> :character_updated
+          end
+
+        saved(s, updated, msg, kind)
       end
     end)
   end
 
+  defp modify(c, _a, "bio", params) do
+    with :ok <- Revision.check(Revision.notes(c), params["revision"]) do
+      apply_sheet(c, "bio", params)
+    end
+  end
+
   defp modify(c, _a, "edit", attrs) do
-    attrs =
-      Map.take(
-        attrs,
-        ~w(character_name character_class character_heritage character_level character_picture character_ac character_cdc character_max_hp)a
-      )
-
-    cs = Character.changeset(c, attrs) |> Sheet.validate()
-
-    cs =
-      if Ecto.Changeset.changed?(cs, :character_max_hp),
-        do: Ecto.Changeset.put_change(cs, :sheet, Map.delete(c.sheet, "undo")),
-        else: cs
-
-    with {:ok, updated} <- Repo.update(cs), do: {:ok, updated, "edited character"}
+    with :ok <- Revision.check(Revision.profile(c), attrs[:revision]) do
+      edit(c, Revision.profile(attrs))
+    end
   end
 
   defp modify(c, _a, "duplicate", _) do
@@ -201,7 +213,20 @@ defmodule Doodlex.PartyTracker.Table do
   defp modify(c, _a, "delete", _),
     do: {:ok, Repo.update!(change(c, deleted: true)), "moved to recycle bin"}
 
-  defp modify(c, _a, action, params) do
+  defp modify(c, _a, action, params), do: apply_sheet(c, action, params)
+
+  defp edit(c, attrs) do
+    cs = Character.changeset(c, attrs) |> Sheet.validate()
+
+    cs =
+      if Ecto.Changeset.changed?(cs, :character_max_hp),
+        do: Ecto.Changeset.put_change(cs, :sheet, Map.delete(c.sheet, "undo")),
+        else: cs
+
+    with {:ok, updated} <- Repo.update(cs), do: {:ok, updated, "edited character"}
+  end
+
+  defp apply_sheet(c, action, params) do
     with {:ok, fields, msg} <- Sheet.apply_action(c, action, params),
          {:ok, updated} <- Repo.update(change(c, fields)),
          do: {:ok, updated, msg}
@@ -213,7 +238,14 @@ defmodule Doodlex.PartyTracker.Table do
 
       with true <- allowed,
            {:ok, b, msg} <- board_change(s, action, params) do
-        {:ok, record(s, b, msg), :board_changed}
+        kind =
+          case action do
+            "inventory" -> :inventory_updated
+            "journal" -> :journal_updated
+            _ -> :combat_updated
+          end
+
+        {:ok, record(s, b, msg), {kind, nil}}
       end
     end)
   end
@@ -281,13 +313,13 @@ defmodule Doodlex.PartyTracker.Table do
       case {action, params} do
         {"mode", %{"mode" => mode}}
         when mode in ["open", "protected", "gm", "spectator"] and not s.archived ->
-          {:ok, Repo.update!(change(s, mode: mode)), :board_changed}
+          {:ok, Repo.update!(change(s, mode: mode)), {:session_updated, nil}}
 
         {"archive", _} ->
-          {:ok, Repo.update!(change(s, archived: true)), :board_changed}
+          {:ok, Repo.update!(change(s, archived: true)), {:session_updated, nil}}
 
         {"unarchive", _} ->
-          {:ok, Repo.update!(change(s, archived: false)), :board_changed}
+          {:ok, Repo.update!(change(s, archived: false)), {:session_updated, nil}}
 
         {"copy", %{"alias" => name}} when is_binary(name) ->
           # Already inside the writer transaction. Returning a failed nested transaction
@@ -321,7 +353,7 @@ defmodule Doodlex.PartyTracker.Table do
                 )
               end
 
-              {:ok, copy, nil}
+              {:ok, copy, {:session_created, nil}}
 
             _ ->
               {:error, "Choose an unused session alias."}

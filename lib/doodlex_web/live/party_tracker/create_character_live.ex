@@ -2,6 +2,8 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
   # In Phoenix v1.6+ apps, the line is typically: use MyAppWeb, :live_view
   use Phoenix.LiveView
   import DoodlexWeb.CoreComponents
+  alias Doodlex.PartyTracker.{Events, Revision}
+  alias DoodlexWeb.PartyTracker.Editor
   alias Doodlex.PartyTracker.Character
   alias Doodlex.PartyTracker.{Session, Table, Sheet}
   alias DoodlexWeb.PartyTracker.Play
@@ -13,7 +15,7 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
         <h2>{if @method == :edit, do: "Edit Character", else: "Create a Character"}</h2>
       </section>
       <section id="intro">
-        <div class="md-section">
+        <div class="md-section" id={if @method == :edit, do: "editor-#{@revision}"}>
           <.form
             for={@form}
             id="character_form"
@@ -21,6 +23,7 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
             phx-change="change_character_form"
             phx-submit={if @method == :edit, do: "edit_character_form", else: "submit_character_form"}
           >
+            <Editor.guard_fields :if={@method == :edit} revision={@revision} conflict={@conflict} />
             <fieldset class="grid">
               <label>
                 Name
@@ -124,6 +127,7 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
             <input
               id="character_form_submit"
               type="submit"
+              disabled={@method == :edit && @conflict}
               value={if @method == :edit, do: "Save Changes", else: "Create Character"}
             />
           </.form>
@@ -182,23 +186,14 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
     maybe_id = String.downcase(params["session_id"])
     maybe_character_id = Map.get(params, "id")
 
+    if connected?(socket), do: Events.subscribe(maybe_id)
     actor = Play.actor(socket, maybe_id)
 
     case {Session.get(maybe_id), Character.get(maybe_character_id)} do
       {%Session{id: id} = s, %Character{id: character_id, session_id: ^maybe_id} = character} ->
         if Table.editable?(s, character, actor) or
              (not connected?(socket) and s.mode == "protected" and not s.archived) do
-          form_values =
-            Map.take(character, [
-              :character_name,
-              :character_class,
-              :character_heritage,
-              :character_picture,
-              :character_level,
-              :character_max_hp,
-              :character_ac,
-              :character_cdc
-            ])
+          fields = Revision.profile(character)
 
           {:ok,
            socket
@@ -206,7 +201,7 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
            |> assign(:session_id, id)
            |> assign(method: :edit, actor: actor, session: s)
            |> assign(:character_id, character_id)
-           |> assign_form(CharacterForm.changeset(%CharacterForm{} |> Map.merge(form_values)))}
+           |> Editor.load(fields, profile_form(fields))}
         else
           {:ok, redirect(socket, to: "/party-tracker/session/#{id}/character/#{character_id}")}
         end
@@ -218,6 +213,8 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
 
   def mount(params, _session, socket) do
     maybe_id = String.downcase(params["session_id"])
+
+    if connected?(socket), do: Events.subscribe(maybe_id)
 
     case Session.get(maybe_id) do
       %Session{id: id} = s ->
@@ -239,13 +236,49 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
     end
   end
 
-  def handle_event("change_character_form", %{"character_form" => params}, socket) do
+  defp profile_form(fields),
+    do: CharacterForm.changeset(struct(CharacterForm, fields)) |> to_form()
+
+  def handle_info({:party, kind, sid, cid}, %{assigns: %{session_id: sid} = a} = socket) do
+    if kind == :session_updated or
+         (a.method == :edit and a.character_id == cid and
+            kind in [:claim_updated, :profile_updated, :character_deleted, :character_restored]) do
+      {:noreply, sync(socket)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  defp sync(socket) do
+    a = socket.assigns
+    s = Session.get(a.session_id)
+    c = if a.method == :edit, do: Character.get(a.character_id)
+    socket = assign(socket, session: s)
+
+    cond do
+      a.method == :create and Table.create?(s, a.actor) ->
+        socket
+
+      c && Table.editable?(s, c, a.actor) ->
+        Editor.sync(socket, Revision.profile(c), &profile_form/1)
+
+      true ->
+        redirect(socket, to: "/party-tracker/session/#{s.id}")
+    end
+  end
+
+  def handle_event("reload-editor", _, socket),
+    do: {:noreply, sync(assign(socket, dirty: false, revision: nil))}
+
+  def handle_event("change_character_form", %{"character_form" => params} = values, socket) do
+    socket = Editor.draft(socket, values)
     form = CharacterForm.changeset(%CharacterForm{}, params) |> to_form(action: :validate)
     {:noreply, assign(socket, form: form)}
   end
 
   def handle_event(event, %{"character_form" => params} = values, socket)
       when event in ["submit_character_form", "edit_character_form"] do
+    socket = Editor.draft(socket, values)
     # Revalidate on submit. Only fields declared by CharacterForm are editable.
     changeset = CharacterForm.changeset(%CharacterForm{}, params)
 
@@ -263,9 +296,8 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
              to: path
            )}
 
-        {:error, _} ->
-          {:noreply,
-           assign(socket, :errors, {:error, "Unable to save character. Please try again."})}
+        {:error, msg} ->
+          {:noreply, assign(socket, :errors, {:error, msg})}
       end
     else
       {:noreply,
@@ -280,5 +312,12 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
     do: Table.create(a.session_id, a.actor, attrs, pin)
 
   defp save_character(%{method: :edit} = a, attrs, _pin),
-    do: Table.character(a.session_id, a.character_id, a.actor, "edit", attrs)
+    do:
+      Table.character(
+        a.session_id,
+        a.character_id,
+        a.actor,
+        "edit",
+        Map.put(attrs, :revision, a.revision)
+      )
 end

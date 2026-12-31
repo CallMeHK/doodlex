@@ -12,7 +12,7 @@
 
 alias Doodlex.Accounts
 alias Doodlex.PartyTracker.Session
-alias Doodlex.PartyTracker.Character
+alias Doodlex.PartyTracker.Table
 
 Accounts.register_super_user(%{email: "hkrazy888@gmail.com", password: System.get_env("SU_PW") || "asdfasdfasdf"})
 Accounts.register_user(%{email: "yeet@gmail.com", password: System.get_env("USER_PW") || "asdfasdfasdf"})
@@ -21,7 +21,7 @@ Accounts.register_user(%{email: "skeet@gmail.com", password: System.get_env("USE
 {:ok, %{id: session_id}} = Session.create(%{name: "Test Session", description: "A description of a test campaign.", alias: "test_alias"})
 Session.create(%{name: "Blank Test Session", description: "A blank campaign", alias: "test_alias_blank"})
 
-Character.create(%{
+Table.create(session_id, %{gm: true}, %{
   character_name: "Gimli",
   character_class: "Champion",
   character_heritage: "Dwarf",
@@ -32,9 +32,9 @@ Character.create(%{
   character_ac: 19,
   character_cdc: 16,
   session_id: session_id
-})
+}, nil)
 
-Character.create(%{
+Table.create(session_id, %{gm: true}, %{
   character_name: "Legolas",
   character_class: "Ranger",
   character_heritage: "Elf",
@@ -45,9 +45,9 @@ Character.create(%{
   character_ac: 18,
   character_cdc: 17,
   session_id: session_id
-})
+}, nil)
 
-Character.create(%{
+Table.create(session_id, %{gm: true}, %{
   character_name: "Frodo",
   character_class: "Rogue",
   character_heritage: "Halfling",
@@ -58,9 +58,9 @@ Character.create(%{
   character_ac: 19,
   character_cdc: 16,
   session_id: session_id
-})
+}, nil)
 
-Character.create(%{
+Table.create(session_id, %{gm: true}, %{
   character_name: "Boromir",
   character_class: "Fighter",
   character_heritage: "Human",
@@ -71,9 +71,9 @@ Character.create(%{
   character_ac: 18,
   character_cdc: 17,
   session_id: session_id
-})
+}, nil)
 
-Character.create(%{
+Table.create(session_id, %{gm: true}, %{
   character_name: "Gandalf",
   character_class: "Wizard",
   character_heritage: "Human",
@@ -84,4 +84,4 @@ Character.create(%{
   character_ac: 17,
   character_cdc: 19,
   session_id: session_id
-})
+}, nil)

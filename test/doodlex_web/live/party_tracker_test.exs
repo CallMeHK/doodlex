@@ -40,7 +40,7 @@ defmodule DoodlexWeb.PartyTrackerTest do
     {:ok, roster, _} = live(conn, path)
     {:ok, detail, _} = live(conn, "#{path}/character/#{c.id}")
     assert {:ok, _, _} = live(conn, "#{path}/character/edit/#{c.id}")
-    {:ok, _} = Character.update_hp(c.id, -5)
+    {:ok, _} = change_hp(c, -5)
     assert has_element?(roster, ".hp", "7 / 12")
     assert has_element?(detail, ".hp", "7 / 12")
   end
@@ -180,7 +180,7 @@ defmodule DoodlexWeb.PartyTrackerTest do
   test "deleted and invalid character links return to the tracker", %{conn: conn} do
     session = session_fixture()
     player = character_fixture(session)
-    assert {:ok, _} = Character.delete(player.id)
+    assert {:ok, _} = delete_character(player)
     path = "/party-tracker/session/#{session.id}/character"
 
     for id <- [player.id, "bad-link", "99999999999999999999"],
@@ -197,9 +197,9 @@ defmodule DoodlexWeb.PartyTrackerTest do
     path = "/party-tracker/session/#{session.id}/character/#{player.id}"
     {:ok, detail, _} = live(conn, path)
 
-    assert {:ok, _} = Character.update_hp(peer.id, -5)
+    assert {:ok, _} = change_hp(peer, -5)
     assert has_element?(detail, ".hp", "12 / 12")
-    assert {:ok, _} = Character.update(player.id, %{character_max_hp: 9, character_name: "Ash"})
+    assert {:ok, _} = edit_character(player, %{character_max_hp: 9, character_name: "Ash"})
     assert has_element?(detail, ".char-header h2", "Ash")
     assert has_element?(detail, ".hp", "9 / 9")
   end
@@ -210,7 +210,7 @@ defmodule DoodlexWeb.PartyTrackerTest do
     player = character_fixture(session)
     roster = "/party-tracker/session/#{session.id}"
     {:ok, detail, _} = live(conn, "#{roster}/character/#{player.id}")
-    assert {:ok, _} = Character.delete(player.id)
+    assert {:ok, _} = delete_character(player)
     assert_redirect(detail, roster)
     refute Character.get(player.id)
   end
@@ -338,16 +338,109 @@ defmodule DoodlexWeb.PartyTrackerTest do
     render_submit(admin, "mode", %{"mode" => "spectator"})
     refute has_element?(roster, "button", "HP & combat")
 
-    fields =
-      character_attrs(s, %{character_name: "Modified"})
-      |> Map.new(fn {k, v} -> {to_string(k), to_string(v)} end)
-
-    render_submit(editor, "edit_character_form", %{"character_form" => fields})
+    assert_redirect(editor, path)
+    assert {:error, _} = edit_character(c, %{character_name: "Modified"})
     render_click(roster, "mode", %{"mode" => "open"})
     render_click(roster, "update-hp", %{"id" => to_string(c.id), "update" => "-1"})
     render_click(roster, "delete", %{"id" => to_string(c.id)})
     render_submit(roster, "import", %{"json" => Doodlex.PartyTracker.Sheet.export(c)})
     assert Session.get(s.id).mode == "spectator"
     assert Character.get_by_session(s.id) == [c]
+  end
+
+  @tag priority: :p1
+  test "notes use POST before connection and a stale draft cannot overwrite newer text", %{
+    conn: conn
+  } do
+    s = session_fixture()
+    c = character_fixture(s)
+    path = "/party-tracker/session/#{s.id}/character/#{c.id}"
+    html = conn |> get(path) |> html_response(200) |> LazyHTML.from_document()
+
+    assert ["background", "notes"] =
+             html
+             |> LazyHTML.query("form[phx-submit=bio][method=post] textarea")
+             |> LazyHTML.attribute("name")
+
+    {:ok, first, _} = live(conn, path)
+    {:ok, second, _} = live(conn, path)
+
+    stale = %{
+      "revision" => Doodlex.PartyTracker.Revision.of(%{}),
+      "notes" => "draft",
+      "background" => ""
+    }
+
+    render_change(second, "draft-bio", stale)
+    render_submit(first, "bio", %{stale | "background" => "Sage", "notes" => ""})
+    assert has_element?(second, "#character-notes textarea[name=notes]", "draft")
+    assert has_element?(second, "#character-notes [role=alert]", "Sage")
+    render_submit(second, "bio", stale)
+    assert Character.get(c.id).sheet["background"] == "Sage"
+    render_click(second, "discard-bio")
+    assert has_element?(second, "textarea[name=background]", "Sage")
+  end
+
+  @tag priority: :p1
+  test "profile editors refresh until dirty and reject stale submits without conflicting on HP",
+       %{conn: conn} do
+    s = session_fixture()
+    c = character_fixture(s)
+    path = "/party-tracker/session/#{s.id}/character/edit/#{c.id}"
+    {:ok, clean, _} = live(conn, path)
+    {:ok, dirty, _} = live(conn, path)
+
+    fields =
+      character_attrs(s, %{character_name: "Unfinished"})
+      |> Map.new(fn {k, v} -> {to_string(k), to_string(v)} end)
+
+    render_change(dirty, "change_character_form", %{"character_form" => fields})
+    {:ok, _} = change_hp(c, -2)
+    refute has_element?(dirty, "[role=alert]")
+    {:ok, _} = edit_character(c, %{character_ac: 18})
+    assert has_element?(clean, "input[value='18']")
+    assert has_element?(dirty, "input[value=Unfinished]")
+    assert has_element?(dirty, "[role=alert]", "Another player")
+    render_submit(dirty, "edit_character_form", %{"character_form" => fields})
+
+    assert %{character_name: "Pip", character_ac: 18, character_current_hp: 10} =
+             Character.get(c.id)
+
+    render_click(dirty, "reload-editor")
+    assert has_element?(dirty, "input[value='18']")
+  end
+
+  @tag priority: :p1
+  test "GM index and editors follow session metadata, roster membership and archival", %{
+    conn: conn
+  } do
+    gm = log_in_user(conn, super_user_fixture())
+    {:ok, index, _} = live(gm, "/party-tracker/session/all")
+    s = session_fixture()
+    path = "/party-tracker/session/#{s.id}"
+    {:ok, editor, _} = live(gm, path <> "/edit")
+    {:ok, creator, _} = live(conn, path <> "/character/create")
+    c = character_fixture(s)
+    assert has_element?(index, "#characters td", "Pip")
+    {:ok, c} = edit_character(c, %{character_name: "Ash"})
+    assert has_element?(index, "#characters td", "Ash")
+    {:ok, _} = delete_character(c)
+    refute has_element?(index, "#characters td", "Ash")
+    {:ok, _} = Doodlex.PartyTracker.Table.character(s.id, c.id, %{gm: true}, "restore", %{})
+    assert has_element?(index, "#characters td", "Ash")
+    {:ok, s} = edit_session(s, %{alias: "cove"})
+    assert has_element?(editor, "input[value=cove]")
+    fields = %{"session_form" => %{"name" => "Draft", "description" => "Town", "alias" => "cove"}}
+    render_change(editor, "change_session_form", fields)
+    {:ok, _} = edit_session(s, %{name: "Bay"})
+    assert has_element?(editor, "[role=alert]", "Another player")
+    render_submit(editor, "edit_session_form", fields)
+    assert Session.get(s.id).name == "Bay"
+    assert has_element?(index, "#sessions th", "Bay")
+    {:ok, _} = Doodlex.PartyTracker.Table.manage(s.id, %{gm: true}, "archive", %{})
+    assert_redirect(creator, path)
+    assert_redirect(editor, "/party-tracker/session/all")
+    refute has_element?(index, "#characters td", "Ash")
+    assert has_element?(index, "details a", "Bay")
   end
 end

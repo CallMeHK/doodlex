@@ -2,7 +2,7 @@ defmodule DoodlexWeb.PartyTracker.Play do
   @moduledoc "Common session lifecycle and scoped events for the roster and character page."
   import Phoenix.LiveView
   import Phoenix.Component
-  alias Doodlex.PartyTracker.{Session, Character, Sheet, Table}
+  alias Doodlex.PartyTracker.{Session, Character, Sheet, Table, Events}
   alias DoodlexWeb.{Endpoint, PartyPresence}
 
   @grant_lifetime 12 * 60 * 60
@@ -43,6 +43,7 @@ defmodule DoodlexWeb.PartyTracker.Play do
 
   def mount(%{"session_id" => id} = p, _session, socket) do
     id = String.downcase(id)
+    if connected?(socket), do: Events.subscribe(id)
     c = if p["id"], do: Character.get(p["id"])
 
     if Session.get(id) && (is_nil(p["id"]) or match?(%{session_id: ^id}, c)) do
@@ -50,7 +51,6 @@ defmodule DoodlexWeb.PartyTracker.Play do
       topic = "players:#{id}"
 
       if connected?(socket) do
-        Character.subscribe(id)
         Endpoint.subscribe(topic)
         name = get_connect_params(socket)["party_name"]
 
@@ -73,6 +73,7 @@ defmodule DoodlexWeb.PartyTracker.Play do
          actor: actor(socket, id),
          notice: nil,
          draft: nil,
+         bio_draft: nil,
          expanded: MapSet.new()
        )
        |> online()
@@ -108,8 +109,42 @@ defmodule DoodlexWeb.PartyTracker.Play do
   end
 
   def handle_info(%{event: "presence_diff"}, socket), do: {:noreply, online(socket)}
-  def handle_info(:board_changed, socket), do: {:noreply, refresh(socket)}
-  def handle_info({:character_changed, _}, socket), do: {:noreply, refresh(socket)}
+  # Character mutations also add to roster history. A deletion can move the turn
+  # to a different character, so every detail needs the new board in that case.
+  def handle_info({:party, kind, sid, changed}, %{assigns: %{sid: sid, cid: cid}} = socket) do
+    socket =
+      cond do
+        is_nil(cid) ->
+          socket = assign(socket, session: Session.get(sid))
+          if changed, do: refresh_card(socket, sid, changed), else: socket
+
+        changed == cid ->
+          case Character.get(cid) do
+            nil -> redirect(socket, to: socket.assigns.path)
+            c -> assign(socket, character: c)
+          end
+
+        kind in [:session_updated, :combat_updated, :character_deleted] ->
+          assign(socket, session: Session.get(sid))
+
+        true ->
+          socket
+      end
+
+    {:noreply, socket}
+  end
+
+  defp refresh_card(socket, sid, id) do
+    row = Table.lookup(sid, id)
+    active = Enum.reject(socket.assigns.characters, &(&1.id == id))
+    bin = Enum.reject(socket.assigns.bin, &(&1.id == id))
+
+    case row do
+      nil -> assign(socket, characters: active, bin: bin)
+      %{deleted: true} -> assign(socket, characters: active, bin: [row | bin])
+      _ -> assign(socket, characters: Table.order([row | active]), bin: bin)
+    end
+  end
 
   def handle_event(event, p, socket) do
     a = socket.assigns
@@ -117,6 +152,12 @@ defmodule DoodlexWeb.PartyTracker.Play do
 
     result =
       case event do
+        "draft-bio" ->
+          assign(socket, bio_draft: Map.take(p, ~w(notes background revision)))
+
+        "discard-bio" ->
+          assign(socket, bio_draft: nil) |> refresh()
+
         "draft" ->
           assign(socket, draft: Map.take(p, ~w(notes objectives reminders revision)))
 
@@ -138,7 +179,7 @@ defmodule DoodlexWeb.PartyTracker.Play do
 
         "unlock" ->
           case Table.unlock(a.sid, cid, p["pin"]) do
-            {:ok, c} -> grant(socket, c) |> refresh()
+            {:ok, c} -> grant(socket, c)
             error -> error
           end
 
@@ -148,7 +189,7 @@ defmodule DoodlexWeb.PartyTracker.Play do
         "import" ->
           with {:ok, attrs, sheet} <- Sheet.import_json(p["json"]),
                {:ok, c} <- Table.create(a.sid, a.actor, attrs, p["pin"], sheet) do
-            grant(socket, c) |> refresh()
+            grant(socket, c)
           end
 
         "update-hp" ->
@@ -174,17 +215,20 @@ defmodule DoodlexWeb.PartyTracker.Play do
       end
 
     case result do
-      {:ok, _} when event == "journal" ->
-        {:noreply, assign(socket, draft: nil, notice: nil) |> refresh()}
+      {:ok, result_session} when event == "journal" ->
+        {:noreply, assign(socket, draft: nil, session: result_session, notice: nil)}
+
+      {:ok, c} when event == "bio" and not is_nil(a.cid) ->
+        {:noreply, assign(socket, character: c, bio_draft: nil, notice: nil)}
 
       {:ok, s} when event == "copy" ->
         {:noreply, redirect(socket, to: "/party-tracker/session/#{s.id}")}
 
       {:ok, c} when event == "duplicate" ->
-        {:noreply, grant(socket, c) |> refresh() |> assign(notice: "Copy added to roster.")}
+        {:noreply, grant(socket, c) |> assign(notice: "Copy added to roster.")}
 
       {:ok, _} ->
-        {:noreply, assign(socket, notice: nil) |> refresh()}
+        {:noreply, assign(socket, notice: nil)}
 
       %Phoenix.LiveView.Socket{} = next ->
         {:noreply, assign(next, notice: nil)}

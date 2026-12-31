@@ -63,41 +63,6 @@ defmodule Doodlex.PartyTracker.Character do
 
   defp clamp_hp(changeset), do: changeset
 
-  def subscribe(session_id) do
-    Phoenix.PubSub.subscribe(Doodlex.PubSub, "session:#{session_id}")
-  end
-
-  # Peers reload the row so a late notification cannot revert a newer write.
-  defp notify({:ok, character} = result) do
-    Phoenix.PubSub.broadcast_from(
-      Doodlex.PubSub,
-      self(),
-      "session:#{character.session_id}",
-      {:character_changed, character.id}
-    )
-
-    result
-  end
-
-  defp notify(error), do: error
-
-  def create(%{"character_max_hp" => character_max_hp} = attrs) do
-    %Character{}
-    |> Character.changeset(Map.merge(%{"character_current_hp" => character_max_hp}, attrs))
-    |> Repo.insert()
-    |> notify()
-  end
-
-  def create(%{character_max_hp: _} = attrs) do
-    map_with_strings =
-      for {key, value} <- attrs do
-        {Atom.to_string(key), value}
-      end
-      |> Map.new()
-
-    create(map_with_strings)
-  end
-
   @max_id 9_223_372_036_854_775_807
 
   def get(id) do
@@ -115,39 +80,12 @@ defmodule Doodlex.PartyTracker.Character do
     end
   end
 
-  def update(id, changes) do
-    # Acquire SQLite's write lock before reading HP for a max-HP edit.
-    Repo.transact(
-      fn ->
-        case get(id) do
-          nil ->
-            {:error, "Character not found"}
-
-          character ->
-            character
-            |> changeset(changes)
-            |> delete_change(:session_id)
-            |> Repo.update()
-        end
-      end,
-      mode: :immediate
+  def listing(ids) do
+    Repo.all(
+      from c in Character,
+        where: not c.deleted and c.session_id in ^ids,
+        select: map(c, [:id, :session_id, :character_name])
     )
-    |> notify()
-  end
-
-  def delete(id) do
-    with %Character{} = character <- get(id),
-         {:ok, _} <- notify(Repo.update(change(character, deleted: true), stale_error_field: :id)) do
-      {:ok, "Character deleted successfully"}
-    else
-      nil -> {:error, "Character not found"}
-      error -> error
-    end
-  end
-
-  def all do
-    from(t in Character, where: not t.deleted, select: t)
-    |> Repo.all()
   end
 
   def get_by_session(session_id) do
@@ -156,38 +94,5 @@ defmodule Doodlex.PartyTracker.Character do
       select: c
     )
     |> Repo.all()
-  end
-
-  def update_hp(id, change) when is_integer(change) do
-    case valid_id(id) do
-      {:ok, id} -> apply_delta(id, change |> max(-@max_id) |> min(@max_id))
-      nil -> {:error, "Character not found"}
-    end
-  end
-
-  defp apply_delta(id, delta) do
-    now = DateTime.utc_now(:second)
-
-    query =
-      from c in Character,
-        where: c.id == ^id and not c.deleted,
-        update: [
-          set: [
-            character_current_hp:
-              fragment(
-                "max(0, min(?, ? + ?))",
-                c.character_max_hp,
-                c.character_current_hp,
-                ^delta
-              ),
-            updated_at: ^now
-          ]
-        ],
-        select: c
-
-    case Repo.update_all(query, []) do
-      {1, [character]} -> notify({:ok, character})
-      {0, []} -> {:error, "Character not found"}
-    end
   end
 end

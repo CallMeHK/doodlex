@@ -2,6 +2,8 @@ defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
   # In Phoenix v1.6+ apps, the line is typically: use MyAppWeb, :live_view
   use Phoenix.LiveView
   import DoodlexWeb.CoreComponents
+  alias Doodlex.PartyTracker.{Events, Revision}
+  alias DoodlexWeb.PartyTracker.Editor
   alias Doodlex.PartyTracker.Session
 
   def render(assigns) do
@@ -11,13 +13,15 @@ defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
         <h2>{if @method == :edit, do: "Edit session", else: "Create a Session"}</h2>
       </section>
       <section id="intro">
-        <div class="md-section">
+        <div class="md-section" id={if @method == :edit, do: "editor-#{@revision}"}>
           <.form
             for={@form}
             id="session_form"
+            method="post"
             phx-change="change_session_form"
             phx-submit={if @method == :edit, do: "edit_session_form", else: "submit_session_form"}
           >
+            <Editor.guard_fields :if={@method == :edit} revision={@revision} conflict={@conflict} />
             <fieldset>
               <label>
                 Session name
@@ -48,6 +52,7 @@ defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
             <input
               id="session_form_submit"
               type="submit"
+              disabled={@method == :edit && @conflict}
               value={if @method == :edit, do: "Save Changes", else: "Create Session"}
             />
           </.form>
@@ -82,22 +87,16 @@ defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
       when not is_map(user) or user.super_user != true, do: {:ok, redirect(socket, to: "/")}
 
   def mount(%{"method" => "edit", "session_id" => session_id}, _session, socket) do
-    maybe_session = Session.get(session_id)
+    if connected?(socket), do: Events.subscribe(session_id)
 
-    case maybe_session do
-      %Session{archived: false, name: name, description: description, alias: alias} ->
+    case Session.get(session_id) do
+      %Session{archived: false} = s ->
+        fields = Revision.metadata(s)
+
         {:ok,
          socket
-         |> assign(:errors, {:no_submit, ""})
-         |> assign(:session_id, session_id)
-         |> assign(:method, :edit)
-         |> assign_form(
-           SessionForm.changeset(%SessionForm{
-             name: name,
-             description: description,
-             alias: alias
-           })
-         )}
+         |> assign(method: :edit, session_id: s.id, errors: {:no_submit, ""})
+         |> Editor.load(fields, metadata_form(fields))}
 
       _ ->
         {:ok, redirect(socket, to: "/party-tracker")}
@@ -112,17 +111,33 @@ defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
      |> assign_form(SessionForm.changeset(%SessionForm{}))}
   end
 
-  def handle_event("change_session_form", %{"session_form" => params}, socket) do
+  defp metadata_form(fields), do: SessionForm.changeset(struct(SessionForm, fields)) |> to_form()
+
+  def handle_info({:party, :session_updated, _, _}, socket), do: {:noreply, sync(socket)}
+  def handle_info({:party, _, _, _}, socket), do: {:noreply, socket}
+
+  defp sync(socket) do
+    case Session.get(socket.assigns.session_id) do
+      %Session{archived: false} = s -> Editor.sync(socket, Revision.metadata(s), &metadata_form/1)
+      _ -> redirect(socket, to: "/party-tracker/session/all")
+    end
+  end
+
+  def handle_event("reload-editor", _, socket),
+    do: {:noreply, sync(assign(socket, dirty: false, revision: nil))}
+
+  def handle_event("change_session_form", %{"session_form" => params} = values, socket) do
+    socket = Editor.draft(socket, values)
     changeset = SessionForm.changeset(%SessionForm{}, params)
 
     {:noreply,
      assign(socket, form: to_form(changeset, action: :validate), errors: {:no_submit, ""})}
   end
 
-  def handle_event(event, %{"session_form" => params}, socket)
+  def handle_event(event, %{"session_form" => params} = values, socket)
       when event in ["submit_session_form", "edit_session_form"] do
     changeset = SessionForm.changeset(%SessionForm{}, params)
-    socket = assign_form(socket, changeset)
+    socket = socket |> Editor.draft(values) |> assign_form(changeset)
 
     with {:ok, fields} <- Ecto.Changeset.apply_action(changeset, :validate),
          {:ok, session} <- save(socket.assigns, Map.take(fields, [:name, :description, :alias])) do
@@ -141,5 +156,7 @@ defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
   end
 
   defp save(%{method: :create}, attrs), do: Session.create(attrs)
-  defp save(%{method: :edit, session_id: id}, attrs), do: Session.update(id, attrs)
+
+  defp save(%{method: :edit, session_id: id, revision: rev}, attrs),
+    do: Session.update(id, attrs, rev)
 end

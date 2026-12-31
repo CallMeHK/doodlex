@@ -56,7 +56,7 @@ test('custom combat, presence and shared supplies sync across players', { tag: '
   await expect(peer.getByLabel('Objectives')).toHaveValue('Reach the ford');
 });
 
-test('a PIN unlock stays with the player through detail, edit and reload', { tag: '@p0' }, async ({page,context}) => {
+test('a PIN unlock stays with the player through detail, edit and reload', { tag: '@p0' }, async ({page,context,observer}) => {
   await join(page, 'vault');
   const other = await context.newPage();
   await other.goto(page.url());
@@ -78,6 +78,19 @@ test('a PIN unlock stays with the player through detail, edit and reload', { tag
   await page.getByLabel('Name',{exact:true}).fill('Fox');
   await page.getByText('Save Changes').click();
   await expect(other.locator('.character-card b')).toHaveText('Fox');
+
+  await observer.goto(new URL('/users/log_in', page.url()).href);
+  await connected(observer);
+  await observer.getByLabel('Email').fill('gm@example.test');
+  await observer.getByLabel('Password', { exact: true }).fill('test-only-password');
+  await observer.getByRole('button', { name: 'Sign in' }).click();
+  await expect(observer).toHaveURL(new URL('/', page.url()).href);
+  await observer.goto(other.url());
+  await connected(observer);
+  await observer.getByText('Clear PIN').click();
+  await expect(page.getByText('Claim', {exact:true})).toBeVisible();
+  await expect(page.getByText('5 Damage')).toHaveCount(0);
+  await expect(other.getByText('Claim', {exact:true})).toBeVisible();
 });
 
 test('portraits, notes, counters, export, recovery and import', { tag: '@p1' }, async ({page}) => {
@@ -152,4 +165,87 @@ test('a GM can copy a roster, archive it and restore it from the session list', 
   await expect(page.getByText('HP & combat')).toBeVisible();
   await page.goto('/party-tracker');
   await expect(page.locator('#recent-session a')).toHaveCount(2);
+});
+
+test('character details and roster follow edits and combat over live connections', { tag: '@p0' }, async ({page, context, observer: peer}) => {
+  await join(page, 'sync');
+  const roster = await context.newPage();
+  await roster.goto(page.url());
+  await connected(roster);
+  await page.locator('.character-card img').click();
+  await connected(page);
+  await peer.goto(page.url());
+  await connected(peer);
+  const navigations = [];
+  for (const watcher of [peer, roster]) {
+    watcher.on('framenavigated', frame => navigations.push(frame.url()));
+  }
+
+  await page.locator('.char-header summary').click();
+  await page.getByText('Edit Character').click();
+  await connected(page);
+  for (const [label, value] of Object.entries({
+    Name: 'Sage', Class: 'Wizard', Heritage: 'Dwarf', Level: '5',
+    'Max HP': '19', 'Armor Class (AC)': '16', 'Class Save DC (CDC)': '14',
+  })) await page.getByLabel(label, { exact: true }).fill(value);
+  await page.getByAltText('Wizard', { exact: true }).click();
+  await page.getByText('Save Changes').click();
+  await expect(page.locator('.char-header h2')).toHaveText('Sage');
+  await connected(page);
+  for (const watcher of [peer, roster]) {
+    await expect(watcher.locator('.portrait')).toHaveAttribute('src', '/images/wizard.svg');
+    await expect(watcher.locator('.portrait')).toHaveAttribute('alt', 'Sage');
+    await expect(watcher.getByText('Level 5 Dwarf Wizard · AC 16 · Class DC 14')).toBeVisible();
+    await expect(watcher.locator('.hp')).toHaveText('12 / 19');
+  }
+
+  await page.getByLabel('Background').fill('Scholar');
+  await page.getByLabel('Character notes').fill('Find the library');
+  await page.getByText('Save notes').click();
+  await expect(peer.getByLabel('Background')).toHaveValue('Scholar');
+  await expect(peer.getByLabel('Character notes')).toHaveValue('Find the library');
+  for (const [type, name, label] of [['resource', 'Luck', 'Luck'], ['spell', '2', 'Spell slots L2']]) {
+    await page.getByLabel('Counter type').selectOption(type);
+    await page.getByLabel('Resource name or spell level').fill(name);
+    await page.getByLabel('Maximum').fill('3');
+    await page.getByText('Add counter').click();
+    await expect(peer.getByText(label + ' · 3 / 3')).toBeVisible();
+    await page.locator('button[phx-value-name="' + label + '"][phx-value-by="-1"]').click();
+    await expect(peer.getByText(label + ' · 2 / 3')).toBeVisible();
+  }
+  await page.getByLabel('Initiative', {exact: true}).fill('17');
+  await page.getByText('Set initiative').click();
+  await page.getByLabel('Condition', {exact: true}).fill('Poisoned');
+  await page.getByText('Toggle condition').click();
+  await page.getByLabel('HP amount').fill('4');
+  await page.getByLabel('HP action').selectOption('temporary');
+  await page.getByText('Apply').click();
+  for (const watcher of [peer, roster]) {
+    await expect(watcher.getByText('Initiative 17', {exact: true})).toBeVisible();
+    await expect(watcher.getByText('Poisoned', {exact: true})).toBeVisible();
+    await expect(watcher.getByText('+4 temporary HP')).toBeVisible();
+  }
+  await page.getByLabel('HP amount').fill('16');
+  await page.getByLabel('HP action').selectOption('damage');
+  await page.getByText('Apply').click();
+  await expect(peer.locator('.hp')).toHaveText('0 / 19');
+  await page.getByText('Success', {exact: true}).click();
+  await page.getByText('Failure', {exact: true}).click();
+  for (const watcher of [peer, roster]) {
+    await expect(watcher.getByText(/1 successes · 1 failures/)).toBeVisible();
+  }
+  await page.getByText('Undo last HP change').click();
+  await expect(peer.locator('.hp')).toHaveText('12 / 19');
+  await expect(peer.getByText(/Death saves/)).toHaveCount(0);
+  expect(navigations).toEqual([]);
+
+  await page.locator('.char-header summary').click();
+  await page.getByRole('link', {name:'Delete Character'}).click();
+  await page.getByRole('button', {name:'Delete Character'}).click();
+  await expect(peer).toHaveURL(roster.url());
+  await connected(peer);
+  await expect(roster.locator('.character-card')).toHaveCount(0);
+  await roster.getByText(/Recycle bin/).click();
+  await roster.getByText('Restore', {exact:true}).click();
+  await expect(peer.locator('.character-card b')).toHaveText('Sage');
 });

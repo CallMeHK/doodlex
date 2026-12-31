@@ -1,5 +1,5 @@
 defmodule Doodlex.PartyTrackerFixtures do
-  alias Doodlex.PartyTracker.{Character, Session}
+  alias Doodlex.PartyTracker.{Table, Revision, Session}
 
   def session_fixture(attrs \\ %{}) do
     defaults = %{
@@ -30,7 +30,33 @@ defmodule Doodlex.PartyTrackerFixtures do
   end
 
   def character_fixture(session, overrides \\ %{}) do
-    {:ok, character} = Character.create(character_attrs(session, overrides))
+    {:ok, character} =
+      Table.create(session.id, %{gm: true}, character_attrs(session, overrides), nil)
+
     character
   end
+
+  def edit_character(c, attrs) do
+    rev = Revision.of(Revision.profile(c))
+
+    Table.character(
+      c.session_id,
+      c.id,
+      %{gm: false, keys: %{}},
+      "edit",
+      Map.put(attrs, :revision, rev)
+    )
+  end
+
+  def delete_character(c),
+    do: Table.character(c.session_id, c.id, %{gm: false, keys: %{}}, "delete", %{})
+
+  def change_hp(c, delta) do
+    Table.character(c.session_id, c.id, %{gm: false, keys: %{}}, "hp", %{
+      "kind" => if(delta < 0, do: "damage", else: "heal"),
+      "amount" => to_string(abs(delta))
+    })
+  end
+
+  def edit_session(s, attrs), do: Session.update(s.id, attrs, Revision.of(Revision.metadata(s)))
 end

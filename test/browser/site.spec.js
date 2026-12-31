@@ -53,12 +53,27 @@ test('a GM can create and rename a campaign, then log out', { tag: '@p1' }, asyn
   await expect(page.getByRole('heading', { name: 'Seaward' })).toBeVisible();
   await connected(page);
   const roster = page.url();
+  const watcher = await page.context().newPage();
+  await watcher.goto(roster);
+  await connected(watcher);
+  await watcher.getByText('Invite & presence').click();
+  await expect(watcher.locator('#invite b')).toHaveText('seaward');
+  await watcher.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {value: {writeText: async text => { window.copied = text; }}});
+  });
   await page.locator('.session-header summary').click();
   await page.getByRole('link', { name: 'Edit Session' }).click();
   await connected(page);
   await page.getByLabel('Session name').fill('Landfall');
+  await page.getByLabel('Session Alias').fill('landfall');
+  await page.getByLabel('Session Description').fill('A new shore');
   await page.getByRole('button', { name: 'Save Changes' }).click();
   await expect(page).toHaveURL(roster);
+  await expect(watcher.locator('#invite b')).toHaveText('landfall');
+  await expect(watcher.getByText('A new shore')).toBeVisible();
+  await watcher.getByText('Copy alias').click();
+  await expect.poll(() => watcher.evaluate(() => window.copied)).toBe('landfall');
+  await watcher.close();
   await expect(page.getByRole('heading', { name: 'Landfall' })).toBeVisible();
   await connected(page);
   await page.getByRole('link', { name: 'Menu' }).click();
