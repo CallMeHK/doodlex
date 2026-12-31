@@ -4,7 +4,34 @@ defmodule DoodlexWeb.PartyTrackerTest do
   import Phoenix.LiveViewTest
   import Doodlex.AccountsFixtures
   import Doodlex.PartyTrackerFixtures
-  alias Doodlex.PartyTracker.{Character, Session}
+  alias Doodlex.PartyTracker.{Character, Session, Table}
+
+  @tag priority: :p3
+  test "a detail page catches up when its active character is deleted and restored before delivery",
+       %{conn: conn} do
+    session = session_fixture()
+    active = character_fixture(session)
+    next = character_fixture(session, %{character_name: "Fern"})
+    actor = %{gm: false, keys: %{}}
+    {:ok, _} = Table.board(session.id, actor, "next", %{})
+    path = "/party-tracker/session/#{session.id}/character/#{active.id}"
+    {:ok, detail, _} = live(conn, path)
+    assert has_element?(detail, "mark", "Your turn")
+
+    # Queue both real PubSub events before the detail can read either change.
+    :ok = :sys.suspend(detail.pid)
+
+    try do
+      {:ok, _} = delete_character(active)
+      {:ok, _} = Table.character(session.id, active.id, actor, "restore", %{})
+    after
+      :sys.resume(detail.pid)
+    end
+
+    assert Session.get(session.id).board["turn"] == next.id
+    assert has_element?(detail, ".char-header h2", active.character_name)
+    refute has_element?(detail, "mark", "Your turn")
+  end
 
   @tag priority: :p0
   test "PIN forms cannot fall back to a GET before LiveView connects", %{conn: conn} do

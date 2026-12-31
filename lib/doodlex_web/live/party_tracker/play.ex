@@ -118,6 +118,11 @@ defmodule DoodlexWeb.PartyTracker.Play do
           socket = assign(socket, session: Session.get(sid))
           if changed, do: refresh_card(socket, sid, changed), else: socket
 
+        # A restore can commit before the queued deletion is handled. The row
+        # may be active again even though the turn advanced during deletion.
+        changed == cid and kind in [:character_deleted, :character_restored] ->
+          refresh(socket)
+
         changed == cid ->
           case Character.get(cid) do
             nil -> redirect(socket, to: socket.assigns.path)
