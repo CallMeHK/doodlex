@@ -5,7 +5,7 @@ defmodule Doodlex.MixProject do
     [
       app: :doodlex,
       version: File.read!(Path.join(__DIR__, "VERSION")) |> String.trim(),
-      elixir: "~> 1.18",
+      elixir: "~> 1.20.5",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),

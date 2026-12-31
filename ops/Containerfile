@@ -1,8 +1,10 @@
-FROM docker.io/hexpm/elixir:1.18.2-erlang-27.2.4-ubuntu-jammy-20260509
+FROM docker.io/hexpm/elixir:1.20.5-erlang-28.5.0.11-ubuntu-jammy-20261110@sha256:231935a32828820438768324afc5f3fcbca3d0473d094d0fc9484e3bf77e5225
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential git curl ca-certificates && rm -rf /var/lib/apt/lists/*
 ENV MIX_ENV=prod
 WORKDIR /app
-RUN mix local.hex --force && mix local.rebar --force
+RUN mix local.hex 2.8.0 --force && \
+    mix local.rebar rebar3 https://builds.hex.pm/installs/1.18.4/rebar3-3.28.0-otp-28 \
+      --sha512 518c2956c6a73a3522fd13b5c2a031c7524ee753c956161d37a38803be568ed1d7d7fae62ab31989d197271f12198ba9f2616fbc94bc042b6775b1be619eeedc --force
 COPY mix.exs mix.lock ./
 COPY config/config.exs config/prod.exs config/
 RUN echo 0.0.0 > VERSION && mix deps.get --only prod --check-locked

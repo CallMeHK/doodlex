@@ -6,7 +6,7 @@ A personal homepage and résumé alongside a real-time tabletop RPG Party Tracke
 
 ## Local development
 
-The app uses Phoenix 1.8.19, LiveView 1.2.18, Ecto and SQLite. Use the versions in your checkout's `.tool-versions` and check `mix.exs` before compiling. The local pins match the production builder (Elixir 1.18.2 and Erlang/OTP 27.2.4). With mise, run `mise install` for the selected versions and use `mise exec -- mix ...` if needed. Install Hex, Rebar and a C build toolchain for native dependencies.
+The app uses Phoenix 1.8.19, LiveView 1.2.18, Ecto and SQLite. Use the versions in your checkout's `.tool-versions` and check `mix.exs` before compiling. The local pins match the production builder (Elixir 1.20.5 and Erlang/OTP 28.5.0.11). With mise, run `mise install` for the selected versions and use `mise exec -- mix ...` if needed. Use Hex 2.8.0 and Rebar 3.28.0 as pinned in [the builder](ops/Containerfile). Install a C and C++ toolchain for native dependencies. The browser suite uses Node 26.15.1 with npm 11.21.3.
 
 From the project root, for a fresh local database without demo accounts, run
 
@@ -95,7 +95,7 @@ The [hook tests](test/review_test.exs) use local Git remotes and a stand-in revi
 
 Run **`mise exec -- ./check`** from the project root on this workstation. With Elixir, Erlang, Node and npm already on PATH, use `./check`. The [script](check) runs the Python 3.11+ deployment tests and ExUnit, builds the browser assets and runs headless Chromium. It exits on failure. Only the explicit `prod` mode contacts the live site. No GitHub Actions setup is required.
 
-For a new checkout, install the Mix dependencies and asset tools above, then install the test-only dependencies with Node 20+ and npm. Repeat after changing the Playwright version.
+For a new checkout, install the Mix dependencies and asset tools above, then install the test-only dependencies with the pinned Node and bundled npm. Repeat after changing the Playwright version.
 
 ```sh
 npm --prefix test/browser ci
