@@ -7,6 +7,71 @@ defmodule DoodlexWeb.PartyTrackerTest do
   alias Doodlex.PartyTracker.{Character, Session}
 
   @tag priority: :p0
+  test "PIN forms cannot fall back to a GET before LiveView connects", %{conn: conn} do
+    s = session_fixture()
+    c = character_fixture(s)
+
+    {:ok, _} =
+      Doodlex.PartyTracker.Table.manage(s.id, %{gm: true}, "mode", %{"mode" => "protected"})
+
+    path = "/party-tracker/session/#{s.id}"
+
+    for {suffix, selectors} <- [
+          {"", ["form[phx-submit=unlock]", "#import-character"]},
+          {"/character/#{c.id}", ["form[phx-submit=unlock]"]},
+          {"/character/create", ["#character_form"]}
+        ] do
+      html = conn |> get(path <> suffix) |> html_response(200) |> LazyHTML.from_document()
+
+      for selector <- selectors do
+        assert ["pin"] =
+                 html
+                 |> LazyHTML.query(selector <> "[method=post] input[name=pin]")
+                 |> LazyHTML.attribute("name")
+      end
+    end
+  end
+
+  @tag priority: :p1
+  test "uppercase invitations use the canonical roster and character topics", %{conn: conn} do
+    s = session_fixture()
+    c = character_fixture(s)
+    path = "/party-tracker/session/#{String.upcase(s.id)}"
+    {:ok, roster, _} = live(conn, path)
+    {:ok, detail, _} = live(conn, "#{path}/character/#{c.id}")
+    assert {:ok, _, _} = live(conn, "#{path}/character/edit/#{c.id}")
+    {:ok, _} = Character.update_hp(c.id, -5)
+    assert has_element?(roster, ".hp", "7 / 12")
+    assert has_element?(detail, ".hp", "7 / 12")
+  end
+
+  @tag priority: :p0
+  test "unlocking a second sheet does not renew an expired grant", %{conn: conn} do
+    s = session_fixture()
+    first = character_fixture(s)
+    second = character_fixture(s, %{character_name: "Fern"})
+
+    {:ok, _} =
+      Doodlex.PartyTracker.Table.manage(s.id, %{gm: true}, "mode", %{"mode" => "protected"})
+
+    {:ok, claimed} = Doodlex.PartyTracker.Table.unlock(s.id, first.id, "2233")
+    salt = "party:#{s.id}"
+    expired = %{first.id => {claimed.pin_hash, System.system_time(:second) - 1}}
+    token = Phoenix.Token.encrypt(DoodlexWeb.Endpoint, salt, expired)
+
+    {:ok, roster, _} =
+      live(put_connect_params(conn, %{"party_grant" => token}), "/party-tracker/session/#{s.id}")
+
+    render_click(roster, "update-hp", %{"id" => to_string(first.id), "update" => "-1"})
+    assert Character.get(first.id).character_current_hp == 12
+    render_submit(roster, "unlock", %{"_id" => to_string(second.id), "pin" => "3322"})
+    assert_push_event(roster, "party-grant", %{token: renewed})
+    assert {:ok, keys} = Phoenix.Token.decrypt(DoodlexWeb.Endpoint, salt, renewed, max_age: 60)
+    refute Map.has_key?(keys, first.id)
+    assert Map.has_key?(keys, second.id)
+  end
+
+  @tag priority: :p0
   test "only a superuser can manage sessions", %{conn: conn} do
     session = session_fixture()
     player = log_in_user(conn, user_fixture())

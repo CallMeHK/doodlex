@@ -112,7 +112,7 @@ defmodule DoodlexWeb.PartyTracker.SessionLive do
           phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
         >
           <summary>Import character</summary>
-          <form id="import-character" phx-hook="ImportCharacter">
+          <form method="post" id="import-character" phx-hook="ImportCharacter">
             <input type="file" accept=".json,application/json" aria-label="Character JSON" required />
             <input
               :if={@session.mode == "protected"}

@@ -22,7 +22,7 @@ defmodule Doodlex.TableTest do
     assert {:ok, claimed} = Table.unlock(s.id, c.id, "0101")
     assert Bcrypt.verify_pass("0101", claimed.pin_hash)
     assert {:error, _} = Table.unlock(s.id, c.id, "0101")
-    player = %{gm: false, keys: %{c.id => claimed.pin_hash}}
+    player = %{gm: false, keys: %{c.id => {claimed.pin_hash, System.system_time(:second) + 60}}}
     assert {:ok, _} = Table.character(s.id, c.id, player, "condition", %{"name" => "Prone"})
     assert {:error, _} = Table.character(s.id, character_fixture(s).id, player, "delete", %{})
     assert {:ok, _} = Table.character(s.id, c.id, @gm, "release", %{})

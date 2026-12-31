@@ -9,6 +9,7 @@ defmodule DoodlexWeb.PartyTracker.Combat do
         !@session.archived && @session.mode == "protected" && (!@c.deleted || @c.pin_hash) &&
           !Table.editable?(@session, @c, @actor)
       }
+      method="post"
       phx-submit="unlock"
       class="inline-party"
     >

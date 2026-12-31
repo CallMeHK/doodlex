@@ -17,6 +17,7 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
           <.form
             for={@form}
             id="character_form"
+            method="post"
             phx-change="change_character_form"
             phx-submit={if @method == :edit, do: "edit_character_form", else: "submit_character_form"}
           >
@@ -178,7 +179,7 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
   end
 
   def mount(%{"method" => "edit"} = params, _session, socket) do
-    maybe_id = Map.get(params, "session_id")
+    maybe_id = String.downcase(params["session_id"])
     maybe_character_id = Map.get(params, "id")
 
     actor = Play.actor(socket, maybe_id)
@@ -216,7 +217,7 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
   end
 
   def mount(params, _session, socket) do
-    maybe_id = Map.get(params, "session_id")
+    maybe_id = String.downcase(params["session_id"])
 
     case Session.get(maybe_id) do
       %Session{id: id} = s ->

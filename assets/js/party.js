@@ -5,8 +5,8 @@ export function partyParams() {
   if (!match) return {}
   try {
     return {
-      party_grant: sessionStorage.getItem("grant-" + match[1]),
-      party_name: sessionStorage.getItem("name-" + match[1])
+      party_grant: sessionStorage.getItem("grant-" + match[1].toLowerCase()),
+      party_name: sessionStorage.getItem("name-" + match[1].toLowerCase())
     }
   } catch { return {} }
 }

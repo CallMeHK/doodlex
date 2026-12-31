@@ -8,10 +8,15 @@ defmodule Doodlex.PartyTracker.Table do
   def gm?(%{gm: true}), do: true
   def gm?(_), do: false
 
+  defp claimed?(%{pin_hash: hash}, {hash, expires}) when is_binary(hash),
+    do: expires > System.system_time(:second)
+
+  defp claimed?(_, _), do: false
+
   def editable?(s, c, a) do
     not s.archived and
       (gm?(a) or s.mode == "open" or
-         (s.mode == "protected" and is_binary(c.pin_hash) and a.keys[c.id] == c.pin_hash))
+         (s.mode == "protected" and claimed?(c, a.keys[c.id])))
   end
 
   def create?(s, a), do: not s.archived and (gm?(a) or s.mode in ["open", "protected"])
