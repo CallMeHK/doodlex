@@ -153,3 +153,28 @@ test('the home banner loads at each responsive size', { tag: '@p4' }, async ({ p
     expect(await banner.evaluate(image => image.currentSrc)).toContain(`/images/ty-dogs-banner-${size}.jpg`);
   }
 });
+
+test('both CSS profiles keep responsive controls and icon masks', { tag: '@p2' }, async ({ page }) => {
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const url of ['/users/log_in', '/party-tracker']) {
+      await page.goto(url);
+      await connected(page);
+      const input = page.locator('form input:not([type=hidden])').first();
+      await expect(input).toBeVisible();
+      const bounds = await input.boundingBox();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+      expect(bounds.height).toBeGreaterThanOrEqual(36);
+      const mask = await page.evaluate(() => {
+        const icon = document.createElement('span');
+        icon.className = 'hero-arrow-path';
+        document.body.append(icon);
+        const value = getComputedStyle(icon).maskImage;
+        icon.remove();
+        return value;
+      });
+      expect(mask).toContain('data:image/svg+xml');
+    }
+  }
+});

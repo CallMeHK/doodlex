@@ -16,7 +16,7 @@ test.beforeEach(async ({ context, baseURL }) => {
     if (request.method() !== 'GET') return route.abort('blockedbyclient');
     // The only third-party requests allowed are fulfilled locally by support.js.
     if (url.origin === 'https://cdn.jsdelivr.net' &&
-        /^\/npm\/@picocss\/pico@[12]\/css\/pico\.min\.css$/.test(url.pathname) && !url.search) {
+        /^\/npm\/@picocss\/pico@(?:1\.5\.13|2\.1\.1)\/css\/pico\.min\.css$/.test(url.pathname) && !url.search) {
       return route.fallback();
     }
     const asset = /^\/(assets|images|fonts)\//.test(url.pathname);

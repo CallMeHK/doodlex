@@ -178,11 +178,11 @@ class AssetToolsTest(unittest.TestCase):
             root = Path(tmp)
             cache = root / "cache"
             cache.mkdir()
-            stale = cache / "tailwind-linux-x64"
+            stale = cache / "tailwind-linux-x64-4.3.5"
             stale.write_text("stale")
             # A failed checksum must trigger a download. This stub supplies bad bytes.
             curl = root / "curl"
-            curl.write_text("#!/bin/sh\necho corrupt > _build/tailwind-linux-x64\n")
+            curl.write_text("#!/bin/sh\necho corrupt > _build/tailwind-linux-x64-4.3.5\n")
             curl.chmod(0o755)
             mix = root / "mix"
             mix.write_text("#!/bin/sh\ntouch mix-ran\n")
@@ -194,6 +194,6 @@ class AssetToolsTest(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Ignoring stale tailwind", result.stderr)
-            self.assertEqual((root / "_build/tailwind-linux-x64").read_text(), "corrupt\n")
+            self.assertEqual((root / "_build/tailwind-linux-x64-4.3.5").read_text(), "corrupt\n")
             self.assertFalse((root / "mix-ran").exists())
             self.assertEqual(stale.read_text(), "stale")

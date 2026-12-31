@@ -49,7 +49,7 @@ class ReleaseSpeedTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for path in ("mix.exs", "mix.lock", "config/config.exs", "assets/js/app.js",
-                         "lib/view.ex", "_build/esbuild-linux-x64", "_build/tailwind-linux-x64"):
+                         "lib/view.ex", "_build/esbuild-linux-x64", "_build/tailwind-linux-x64-4.3.5"):
                 target = root / path
                 target.parent.mkdir(exist_ok=True, parents=True)
                 target.touch()

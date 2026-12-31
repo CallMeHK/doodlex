@@ -1,8 +1,8 @@
 #!/bin/sh
 # Shared by the disposable Linux x86-64 check snapshot and the Podman builder.
 set -eu
-tailwind=5bd251041e090d38a0843af2db5ba46859b51f588aca0ec7546f512479889f64
-esbuild=1ad6f4ccf8bd5498fe0c45d5b5359f7c4057592ac252e638686f8b45a90f8281
+tailwind=e47695cee3f0d90623a91f3939b08bdee610eb5ad99340adff9d4145b284d6cc
+esbuild=e1698a3d5c6c0798fee4fd3b5cc816651f460c63d390a7a26ea4beb0b1884100
 
 verify() {
   printf '%s  %s\n' "$1" "$2" | sha256sum --check -
@@ -12,9 +12,11 @@ verify() {
 stage() {
   name=$1
   digest=$2
-  dest="_build/$name-linux-x64"
-  if [ -n "$cache" ] && [ -f "$cache/$name-linux-x64" ]; then
-    cp "$cache/$name-linux-x64" "$dest"
+  file="$name-linux-x64"
+  if [ "$name" = tailwind ]; then file="$file-4.3.5"; fi
+  dest="_build/$file"
+  if [ -n "$cache" ] && [ -f "$cache/$file" ]; then
+    cp "$cache/$file" "$dest"
     if verify "$digest" "$dest" >/dev/null 2>&1; then
       chmod +x "$dest"
       return
@@ -24,9 +26,9 @@ stage() {
   fi
   case "$name" in
     tailwind)
-      curl -fsSL --retry 3 https://github.com/tailwindlabs/tailwindcss/releases/download/v3.3.2/tailwindcss-linux-x64 -o "$dest" ;;
+      curl -fsSL --retry 3 https://github.com/tailwindlabs/tailwindcss/releases/download/v4.3.5/tailwindcss-linux-x64 -o "$dest" ;;
     esbuild)
-      curl -fsSL --retry 3 https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.17.11.tgz -o _build/esbuild.tgz
+      curl -fsSL --retry 3 https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz -o _build/esbuild.tgz
       tar xOf _build/esbuild.tgz package/bin/esbuild > "$dest" ;;
   esac
   verify "$digest" "$dest"
@@ -39,5 +41,5 @@ stage tailwind "$tailwind"
 stage esbuild "$esbuild"
 mix assets.setup
 # Refuse drift if Mix configuration caused either installer to replace a tool.
-verify "$tailwind" _build/tailwind-linux-x64
+verify "$tailwind" _build/tailwind-linux-x64-4.3.5
 verify "$esbuild" _build/esbuild-linux-x64

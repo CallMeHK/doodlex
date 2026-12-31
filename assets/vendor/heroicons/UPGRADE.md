@@ -1,6 +1,3 @@
-You are running heroicons v2.0.16. To upgrade in place, you can run the following command,
-where your `HERO_VSN` export is your desired version:
+# Heroicons 2.2.0
 
-    export HERO_VSN="2.0.16" ; \
-      curl -L "https://github.com/tailwindlabs/heroicons/archive/refs/tags/v${HERO_VSN}.tar.gz" | \
-      tar -xvz --strip-components=1 heroicons-${HERO_VSN}/optimized
+Fetch the upstream release archive from [Heroicons](https://github.com/tailwindlabs/heroicons/releases). Replace the optimized 20px and 24px directories from the same archive, update LICENSE.md and record the version here. Check the names used in HEEx against the directories in [the icon plugin](../../icons.cjs). Rebuild both profiles and run the responsive icon browser test.

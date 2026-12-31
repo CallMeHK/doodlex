@@ -18,7 +18,7 @@ fi
 hash_files() {
   tar --sort=name --mtime=@0 --owner=0 --group=0 -cf - "$@" | sha256sum | cut -d' ' -f1
 }
-common=$(hash_files mix.exs mix.lock config assets "$0" _build/{esbuild,tailwind}-linux-x64)
+common=$(hash_files mix.exs mix.lock config assets "$0" _build/esbuild-linux-x64 _build/tailwind-linux-x64-4.3.5)
 templates=$(hash_files lib)
 misses=()
 for i in 0 1 2; do

@@ -36,7 +36,7 @@ To try the tracker with demo data, enter `test_alias` for a five-character roste
 | Tests and fixtures | [test](test), [support](test/support) |
 | Production entry point | [systemd](ops/doodlex.service) runs the [release launcher](rel/overlays/bin/server) behind nginx. |
 
-Mix manages Tailwind and esbuild. No separate npm install is part of setup. Most files in `assets/` are vendored Heroicons. Dev watchers rebuild JS and the default Tailwind profile (`utilities.css` for the tracker). Run `mix tailwind admin` for account-page `app.css` changes or `mix assets.build` for both profiles and JS. Outputs go to `priv/static/assets/`. Some older digested files outside that directory are tracked.
+Mix manages Tailwind 4.3.5 and esbuild 0.28.2. Both CSS profiles load [shared sources and variants](assets/css/common.css) and the [icon plugin](assets/icons.cjs). Only the account profile includes Preflight and the forms plugin. See the [Tailwind 4 browser requirements](https://tailwindcss.com/docs/upgrade-guide#browser-requirements). No separate npm install is part of setup. Most files in `assets/` are vendored Heroicons. Dev watchers rebuild JS and the default Tailwind profile (`utilities.css` for the tracker). Run `mix tailwind admin` for account-page `app.css` changes or `mix assets.build` for both profiles and JS. Outputs go to `priv/static/assets/`. Some older digested files outside that directory are tracked.
 
 ## Production
 

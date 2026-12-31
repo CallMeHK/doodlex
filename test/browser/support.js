@@ -11,11 +11,11 @@ const test = base.extend({
     }
 
     // Keep the CDN out of the checks. The application bundles still come from Phoenix.
-    for (const version of [1, 2]) {
+    for (const [major, version] of [[1, '1.5.13'], [2, '2.1.1']]) {
       await context.route(
         `https://cdn.jsdelivr.net/npm/@picocss/pico@${version}/css/pico.min.css`,
         route => route.fulfill({
-          path: path.join(__dirname, `node_modules/pico${version}/css/pico.min.css`),
+          path: path.join(__dirname, `node_modules/pico${major}/css/pico.min.css`),
           contentType: 'text/css',
         }),
       );

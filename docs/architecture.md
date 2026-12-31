@@ -9,8 +9,8 @@
 | Surface | Routes and code | Access and presentation |
 | --- | --- | --- |
 | `/health` | [HealthController](../lib/doodlex_web/controllers/health_controller.ex) → [standalone HTML](../lib/doodlex_web/controllers/health_html/index.html.heex) | Public, no session lookup or external assets. Reads a constant from the sessions table. Both the uncached 200 and 503 pages display the running OTP application's version, built by Mix from [VERSION](../VERSION). |
-| Personal site | `/` → HomeController.home → `controllers/home_html/index.html.heex`. `/resume` → ResumeController.index → ResumeHTML.index | Public. Controllers select `base` with Pico v1 and inline dark styles. |
-| Tracker | `/party-tracker` → PartyTrackerLive in [party_tracker_home_live.ex](../lib/doodlex_web/live/party_tracker_home_live.ex). Subroutes below. | Pico v2 from CDN, `base_light`, utilities.css and app.js. |
+| Personal site | `/` → HomeController.home → `controllers/home_html/index.html.heex`. `/resume` → ResumeController.index → ResumeHTML.index | Public. Controllers select `base` with Pico 1.5.13 and inline dark styles. |
+| Tracker | `/party-tracker` → PartyTrackerLive in [party_tracker_home_live.ex](../lib/doodlex_web/live/party_tracker_home_live.ex). Subroutes below. | Pico 2.1.1 from CDN, `base_light`, utilities.css and app.js. |
 | Sign-in and recovery | GET/POST `/users/log_in`, `/users/reset_password` and `/users/reset_password/:token` | Signed-in visitors redirect away. Account pages use Phoenix root with app.css and app.js. |
 | Confirmation and logout | `/users/confirm`, `/users/confirm/:token`, GET or DELETE `/users/log_out` | Current user optional. |
 | Settings | `/users/settings`, `/users/settings/confirm_email/:token` | Requires authentication through plug and LiveView mount. |
