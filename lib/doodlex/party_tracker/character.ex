@@ -4,7 +4,6 @@ defmodule Doodlex.PartyTracker.Character do
   import Ecto.Query, only: [from: 2]
   alias Doodlex.Repo
   alias Doodlex.PartyTracker.Character
-  alias Doodlex.PartyTracker.Session
 
   schema "characters" do
     field :character_name, :string
@@ -48,13 +47,41 @@ defmodule Doodlex.PartyTracker.Character do
       :session_id
     ])
     |> validate_number(:character_max_hp, greater_than: 0)
+    |> clamp_hp()
     |> unique_constraint(:character_name)
   end
+
+  defp clamp_hp(%{valid?: true} = changeset) do
+    hp = get_field(changeset, :character_current_hp)
+    maximum = get_field(changeset, :character_max_hp)
+    put_change(changeset, :character_current_hp, hp |> max(0) |> min(maximum))
+  end
+
+  defp clamp_hp(changeset), do: changeset
+
+  def subscribe(session_id) do
+    Phoenix.PubSub.subscribe(Doodlex.PubSub, "session:#{session_id}")
+  end
+
+  # Peers reload the row so a late notification cannot revert a newer write.
+  defp notify({:ok, character} = result) do
+    Phoenix.PubSub.broadcast_from(
+      Doodlex.PubSub,
+      self(),
+      "session:#{character.session_id}",
+      {:character_changed, character.id}
+    )
+
+    result
+  end
+
+  defp notify(error), do: error
 
   def create(%{"character_max_hp" => character_max_hp} = attrs) do
     %Character{}
     |> Character.changeset(Map.merge(%{"character_current_hp" => character_max_hp}, attrs))
     |> Repo.insert()
+    |> notify()
   end
 
   def create(%{character_max_hp: _} = attrs) do
@@ -62,15 +89,22 @@ defmodule Doodlex.PartyTracker.Character do
       for {key, value} <- attrs do
         {Atom.to_string(key), value}
       end
-  |> Map.new()
-  create(map_with_strings)
+      |> Map.new()
+
+    create(map_with_strings)
   end
 
+  @max_id 9_223_372_036_854_775_807
+
   def get(id) do
+    with {:ok, id} <- valid_id(id), do: Repo.get(Character, id)
+  end
+
+  defp valid_id(id) do
     # URL parameters must fit SQLite's signed 64-bit integer primary key.
     case Ecto.Type.cast(:id, id) do
-      {:ok, id} when is_integer(id) and id > 0 and id <= 9_223_372_036_854_775_807 ->
-        Repo.get(Character, id)
+      {:ok, id} when is_integer(id) and id > 0 and id <= @max_id ->
+        {:ok, id}
 
       _ ->
         nil
@@ -78,31 +112,36 @@ defmodule Doodlex.PartyTracker.Character do
   end
 
   def update(id, changes) do
-    case get(id) do
-      %Character{} = character ->
-        character
-        |> Character.changeset(changes)
-        |> Repo.update()
-      nil ->
-          {:error, "User not found"}
-      end
+    # Acquire SQLite's write lock before reading HP for a max-HP edit.
+    Repo.transact(
+      fn ->
+        case get(id) do
+          nil ->
+            {:error, "Character not found"}
+
+          character ->
+            character
+            |> changeset(changes)
+            |> delete_change(:session_id)
+            |> Repo.update()
+        end
+      end,
+      mode: :immediate
+    )
+    |> notify()
   end
 
   def delete(id) do
-    case get(id) do
-      %Character{} = character ->
-        case Repo.delete(character) do
-          {:ok, _struct} ->
-            {:ok, "Character deleted successfully"}
-          {:error, reason} ->
-            {:error, reason}
-        end
-      nil ->
-          {:error, "Character not found"}
-      end
+    with %Character{} = character <- get(id),
+         {:ok, _} <- notify(Repo.delete(character, stale_error_field: :id)) do
+      {:ok, "Character deleted successfully"}
+    else
+      nil -> {:error, "Character not found"}
+      error -> error
+    end
   end
 
-  def all do 
+  def all do
     from(t in Character, select: t)
     |> Repo.all()
   end
@@ -115,23 +154,36 @@ defmodule Doodlex.PartyTracker.Character do
     |> Repo.all()
   end
 
-  def update_hp(id, change) do
-    case get(id) do
-      %Character{} = character ->
-        max_hp = character.character_max_hp
-        hp = character.character_current_hp
-        maybe_new_hp = hp + change
-        new_current_hp = cond do
-          maybe_new_hp > max_hp -> max_hp
-          maybe_new_hp < 0 -> 0
-          true -> maybe_new_hp
-        end
-        character
-        |> Character.changeset(%{character_current_hp: new_current_hp})
-        |> Repo.update()
+  def update_hp(id, change) when is_integer(change) do
+    case valid_id(id) do
+      {:ok, id} -> apply_delta(id, change |> max(-@max_id) |> min(@max_id))
+      nil -> {:error, "Character not found"}
+    end
+  end
 
-        nil ->
-          {:error, "User not found"}
-      end
+  defp apply_delta(id, delta) do
+    now = DateTime.utc_now(:second)
+
+    query =
+      from c in Character,
+        where: c.id == ^id,
+        update: [
+          set: [
+            character_current_hp:
+              fragment(
+                "max(0, min(?, ? + ?))",
+                c.character_max_hp,
+                c.character_current_hp,
+                ^delta
+              ),
+            updated_at: ^now
+          ]
+        ],
+        select: c
+
+    case Repo.update_all(query, []) do
+      {1, [character]} -> notify({:ok, character})
+      {0, []} -> {:error, "Character not found"}
+    end
   end
 end

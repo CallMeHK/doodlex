@@ -1,8 +1,6 @@
 defmodule DoodlexWeb.PartyTracker.SessionLive do
-
   # In Phoenix v1.6+ apps, the line is typically: use MyAppWeb, :live_view
   use Phoenix.LiveView
-  import DoodlexWeb.CoreComponents
   alias Doodlex.PartyTracker.Session
   alias Doodlex.PartyTracker.Character
   alias Doodlex.PartyTracker.Components
@@ -12,8 +10,7 @@ defmodule DoodlexWeb.PartyTracker.SessionLive do
     ~H"""
     <div>
       <style>
-
-        <%= "#session-#{@session.id} {"%>
+        <%= "#session-#{@session.id} {" %>
           .popover-btn  {
             border: 1px solid gray;
             cursor: pointer;
@@ -76,157 +73,165 @@ defmodule DoodlexWeb.PartyTracker.SessionLive do
         }
       </style>
       <div id={"session-#{@session.id}"}>
-      <main class="container my-8">
-         <section>
+        <main class="container my-8">
+          <section>
             <div class="session-header mb-4">
-              <h3 class="mt-3"><%= @session.name %></h3>
+              <h3 class="mt-3">{@session.name}</h3>
               <details class="dropdown mb-0">
-                <summary role="button" class="outline"><img src={~p"/images/wrench.svg"} width="32px" height="32px"></summary>
+                <summary role="button" class="outline">
+                  <img src={~p"/images/wrench.svg"} width="32px" height="32px" />
+                </summary>
                 <ul style="transform: translateX(-75px);">
-                  <li><a href={"/party-tracker/session/#{@session.id}/character/create"}>Create Character</a></li>
+                  <li>
+                    <a href={"/party-tracker/session/#{@session.id}/character/create"}>Create Character</a>
+                  </li>
                   <%= if @is_super do %>
                     <li><a href={"/party-tracker/session/#{@session.id}/edit"}>Edit Session</a></li>
                   <% end %>
-                  <li><a href={"/party-tracker/session/#{@session.id}"}>Alias: <%= @session.alias %></a></li>
+                  <li>
+                    <a href={"/party-tracker/session/#{@session.id}"}>Alias: {@session.alias}</a>
+                  </li>
                 </ul>
               </details>
             </div>
-            <p><%= @session.description %></p>
-         </section>
-      </main>
-      <div class="characters">
-      <%= for character <- @characters do %>
-        <article class="character-card">
-          <header class="character-card-header">
-            <div class="flex justify-center items-center">
-              <b><%= "#{character.character_name} - #{character.character_heritage} #{character.character_class} #{character.character_level}" %></b>
-            </div>
-            <details class="dropdown mb-0" id={"character-dropdown-#{character.id}"}>
-              <summary role="button" class="outline p-1">...</summary>
-              <ul style="transform: translateX(-75px);" onclick={"document.getElementById('character-dropdown-#{character.id}').open = false"}>
-                <li><a href={"/party-tracker/session/#{@session.id}/character/#{character.id}"}>Go to Character</a></li>
-                <li><a href={"/party-tracker/session/#{@session.id}/character/edit/#{character.id}"}>Edit Character</a></li>
-                <li><a href="#" phx-click="toggle-hp-buttons" phx-value-id={character.id}>Toggle HP Buttons</a></li>
-              </ul>
-            </details>
-          </header>
-          <div class="flex justify-between"><p>AC: <%= character.character_ac |> Integer.to_string %></p> <p>CDC: <%= character.character_cdc |> Integer.to_string %></p></div>
-          <div class="character-img-tray mb-2">
-            <%= if Enum.member?(@show_hp_btns, character.id) do %>
-            <div class="hp-btn">
-              <div>
-                <button style="background-color:#a60808" phx-click="update-hp" phx-value-update="-1" phx-value-id={character.id}>-1</button>
-                <button style="background-color:#a60808" phx-click="update-hp" phx-value-update="-5" phx-value-id={character.id}>-5</button>
-                <button style="background-color:#a60808" phx-click="update-hp" phx-value-update="-10" phx-value-id={character.id}>-10</button>
+            <p>{@session.description}</p>
+          </section>
+        </main>
+        <div class="characters">
+          <%= for character <- @characters do %>
+            <article class="character-card">
+              <header class="character-card-header">
+                <div class="flex justify-center items-center">
+                  <b>{"#{character.character_name} - #{character.character_heritage} #{character.character_class} #{character.character_level}"}</b>
+                </div>
+                <details class="dropdown mb-0" id={"character-dropdown-#{character.id}"}>
+                  <summary role="button" class="outline p-1">...</summary>
+                  <ul
+                    style="transform: translateX(-75px);"
+                    onclick={"document.getElementById('character-dropdown-#{character.id}').open = false"}
+                  >
+                    <li>
+                      <a href={"/party-tracker/session/#{@session.id}/character/#{character.id}"}>Go to Character</a>
+                    </li>
+                    <li>
+                      <a href={"/party-tracker/session/#{@session.id}/character/edit/#{character.id}"}>Edit Character</a>
+                    </li>
+                    <li>
+                      <a href="#" phx-click="toggle-hp-buttons" phx-value-id={character.id}>Toggle HP Buttons</a>
+                    </li>
+                  </ul>
+                </details>
+              </header>
+              <div class="flex justify-between">
+                <p>AC: {character.character_ac |> Integer.to_string()}</p>
+                <p>CDC: {character.character_cdc |> Integer.to_string()}</p>
               </div>
-              <div>
-                <button phx-click="update-hp" phx-value-update="1" phx-value-id={character.id}>+1</button>
-                <button phx-click="update-hp" phx-value-update="5" phx-value-id={character.id}>+5</button>
-                <button phx-click="update-hp" phx-value-update="10" phx-value-id={character.id}>+10</button>
+              <div class="character-img-tray mb-2">
+                <%= if Enum.member?(@show_hp_btns, character.id) do %>
+                  <div class="hp-btn">
+                    <div>
+                      <button
+                        style="background-color:#a60808"
+                        phx-click="update-hp"
+                        phx-value-update="-1"
+                        phx-value-id={character.id}
+                      >-1</button>
+                      <button
+                        style="background-color:#a60808"
+                        phx-click="update-hp"
+                        phx-value-update="-5"
+                        phx-value-id={character.id}
+                      >-5</button>
+                      <button
+                        style="background-color:#a60808"
+                        phx-click="update-hp"
+                        phx-value-update="-10"
+                        phx-value-id={character.id}
+                      >-10</button>
+                    </div>
+                    <div>
+                      <button phx-click="update-hp" phx-value-update="1" phx-value-id={character.id}>+1</button>
+                      <button phx-click="update-hp" phx-value-update="5" phx-value-id={character.id}>+5</button>
+                      <button phx-click="update-hp" phx-value-update="10" phx-value-id={character.id}>+10</button>
+                    </div>
+                  </div>
+                <% end %>
+                <img class="character_picture" src={character.character_picture} />
               </div>
-            </div>
-            <% end %>
-            <img class="character_picture" src={character.character_picture}>
-          </div>
-            <.live_component 
-              module={Components.Healthbar} 
-              id={"#{character.id}-hp"} 
-              current_hp={character.character_current_hp} 
-              max_hp={character.character_max_hp} />   
-        </article>
-      <% end %>
+              <.live_component
+                module={Components.Healthbar}
+                id={"#{character.id}-hp"}
+                current_hp={character.character_current_hp}
+                max_hp={character.character_max_hp}
+              />
+            </article>
+          <% end %>
+        </div>
       </div>
-    </div>
-    <script>
-      localStorage.setItem("recentSession", JSON.stringify({
-        id: "<%= @session.id %>",
-        name: "<%= @session.name %>",
-      }))
-    </script>
+      <script>
+        localStorage.setItem("recentSession", JSON.stringify({
+          id: "<%= @session.id %>",
+          name: "<%= @session.name %>",
+        }))
+      </script>
     </div>
     """
-  end
-
-  defp is_super(socket) do
-    is_super = if socket.assigns.current_user == nil do
-      false
-    else
-      socket.assigns.current_user.super_user
-    end
   end
 
   def mount(%{"session_id" => id}, _session, socket) do
     case Session.get(id) do
       %Session{} = session ->
-        DoodlexWeb.Endpoint.subscribe("session:#{session.id}")
-        characters = Character.get_by_session(session.id)
-        Enum.each(characters, fn character ->
-          DoodlexWeb.Endpoint.subscribe("character:#{character.id}")
-        end)
+        if connected?(socket), do: Character.subscribe(session.id)
+        user = socket.assigns.current_user
+
         {:ok,
-          socket
-          |> assign(session: session)
-          |> assign(characters: characters)
-          |> assign(is_super: is_super(socket))
-          |> assign(show_hp_btns: [])
-        }
+         assign(socket,
+           session: session,
+           characters: Character.get_by_session(session.id),
+           is_super: user && user.super_user,
+           show_hp_btns: []
+         )}
+
       nil ->
         {:ok, redirect(socket, to: "/party-tracker")}
     end
   end
 
-  def handle_info(%{event: "update-character", payload: payload}, socket) do
-    {:noreply, update_roster(socket, payload)}
+  def handle_info({:character_changed, _id}, socket), do: {:noreply, refresh(socket)}
+
+  defp refresh(socket) do
+    characters = Character.get_by_session(socket.assigns.session.id)
+    ids = Enum.map(characters, & &1.id)
+
+    assign(socket,
+      characters: characters,
+      show_hp_btns: Enum.filter(socket.assigns.show_hp_btns, &(&1 in ids))
+    )
   end
 
-  defp update_roster(socket, payload) do
-    update(socket, :characters, fn characters ->
-      Enum.map(characters, fn character ->
-        if character.id == payload.id, do: Map.merge(character, payload), else: character
-      end)
-    end)
-  end
+  def handle_event("toggle-hp-buttons", %{"id" => raw_id}, socket) do
+    case Enum.find(socket.assigns.characters, &(to_string(&1.id) == raw_id)) do
+      nil ->
+        {:noreply, socket}
 
-  def handle_event("toggle-hp-buttons", %{"id" => str_id} = params, socket) do
-    IO.puts "--- HANDLE_INFO_SESSION_LIVE"
-    IO.inspect params
-
-    id = String.to_integer(str_id)
-    show_hp_btns = socket.assigns.show_hp_btns
-
-    new_value = if Enum.member?(show_hp_btns, id) do
-      Enum.filter(show_hp_btns, fn v -> v != id end)
-    else
-      [id | show_hp_btns]
+      %{id: id} ->
+        shown = socket.assigns.show_hp_btns
+        buttons = if id in shown, do: List.delete(shown, id), else: [id | shown]
+        {:noreply, assign(socket, show_hp_btns: buttons)}
     end
-    
-    IO.inspect new_value
-    
-    {:noreply, 
-    socket
-    |> assign(show_hp_btns: new_value)}
   end
 
   def handle_event("update-hp", %{"update" => delta, "id" => raw_id}, socket)
       when is_binary(raw_id) and is_binary(delta) do
     with {id, ""} <- Integer.parse(raw_id),
          {change, ""} <- Integer.parse(delta),
-         true <- Enum.any?(socket.assigns.characters, &(&1.id == id)),
-         {:ok, character} <- Character.update_hp(id, change) do
-      payload = %{id: id, character_current_hp: character.character_current_hp}
-      DoodlexWeb.Endpoint.broadcast_from(self(), "character:#{id}", "update-character", payload)
-      {:noreply, update_roster(socket, payload)}
+         true <- Enum.any?(socket.assigns.characters, &(&1.id == id)) do
+      Character.update_hp(id, change)
+      {:noreply, refresh(socket)}
     else
       _ -> {:noreply, socket}
     end
   end
 
-  def handle_event(event, params, socket) do
-    IO.puts "--- HANDLE_INFO_SESSION_LIVE"
-    IO.inspect event
-    IO.inspect params
-    
-    {:noreply, 
-    socket}
-  end
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
 end

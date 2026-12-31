@@ -4,7 +4,7 @@ defmodule DoodlexWeb.PartyTrackerTest do
   import Phoenix.LiveViewTest
   import Doodlex.AccountsFixtures
   import Doodlex.PartyTrackerFixtures
-  alias Doodlex.PartyTracker.Character
+  alias Doodlex.PartyTracker.{Character, Session}
 
   @tag priority: :p0
   test "only a superuser can manage sessions", %{conn: conn} do
@@ -87,13 +87,27 @@ defmodule DoodlexWeb.PartyTrackerTest do
   end
 
   @tag priority: :p1
+  test "character details refresh edits and ignore other characters", %{conn: conn} do
+    session = session_fixture()
+    player = character_fixture(session)
+    peer = character_fixture(session, %{character_name: "Fern"})
+    path = "/party-tracker/session/#{session.id}/character/#{player.id}"
+    {:ok, detail, _} = live(conn, path)
+
+    assert {:ok, _} = Character.update_hp(peer.id, -5)
+    assert has_element?(detail, ".hp", "12 / 12")
+    assert {:ok, _} = Character.update(player.id, %{character_max_hp: 9, character_name: "Ash"})
+    assert has_element?(detail, ".char-header h2", "Ash")
+    assert has_element?(detail, ".hp", "9 / 9")
+  end
+
+  @tag priority: :p1
   test "an open character view recovers if a second player deletes it", %{conn: conn} do
     session = session_fixture()
     player = character_fixture(session)
     roster = "/party-tracker/session/#{session.id}"
     {:ok, detail, _} = live(conn, "#{roster}/character/#{player.id}")
     assert {:ok, _} = Character.delete(player.id)
-    detail |> element("button", "5 Damage") |> render_click()
     assert_redirect(detail, roster)
     refute Character.get(player.id)
   end
@@ -151,5 +165,59 @@ defmodule DoodlexWeb.PartyTrackerTest do
     assert saved.character_name == "Fox"
     assert saved.session_id == session.id
     assert saved.character_current_hp == 4
+  end
+
+  @tag priority: :p1
+  test "GM links lead to existing actions and character cells match their headings", %{conn: conn} do
+    gm = log_in_user(conn, super_user_fixture())
+    player = character_fixture(session_fixture())
+    {:ok, home, _} = live(gm, "/party-tracker")
+    refute has_element?(home, "a[href='/party-tracker/create-character']")
+    refute has_element?(home, "a[href='/party-tracker/join-session']")
+    assert has_element?(home, "a[href='/party-tracker/session/create']")
+    {:ok, all, _} = live(gm, "/party-tracker/session/all")
+    assert has_element?(all, "#characters tbody th", to_string(player.id))
+    assert has_element?(all, "#characters tbody td:nth-child(2)", player.character_name)
+  end
+
+  @tag priority: :p1
+  test "create and edit validate submitted fields independently of the previous form", %{
+    conn: conn
+  } do
+    gm = log_in_user(conn, super_user_fixture())
+    existing = session_fixture()
+    {:ok, creator, _} = live(gm, "/party-tracker/session/create")
+    fields = %{"alias" => existing.alias, "name" => "Reef", "description" => "Dive"}
+
+    assert render_submit(creator, "submit_session_form", %{"session_form" => fields}) =~
+             "already in use"
+
+    fields = Map.put(fields, "alias", "reef")
+    render_submit(creator, "submit_session_form", %{"session_form" => fields})
+    session = Session.get_by_alias("reef")
+    path = "/party-tracker/session/#{session.id}"
+    assert_redirect(creator, path)
+    {:ok, editor, _} = live(gm, path <> "/edit")
+    blank = %{"session_form" => Map.put(fields, "name", "")}
+    assert render_submit(editor, "edit_session_form", blank) =~ "Must fill out all fields"
+    assert Session.get(session.id).name == "Reef"
+
+    render_submit(editor, "edit_session_form", %{"session_form" => Map.put(fields, "name", "Sea")})
+
+    assert_redirect(editor, path)
+    assert Session.get(session.id).name == "Sea"
+  end
+
+  @tag priority: :p1
+  test "joining validates the alias on submit even without a change event", %{conn: conn} do
+    session = session_fixture()
+    {:ok, view, _} = live(conn, "/party-tracker")
+    render_change(view, "change_alias_form", %{"alias_form" => %{"alias" => "old"}})
+
+    assert render_submit(view, "submit_alias_form", %{"alias_form" => %{"alias" => " "}}) =~
+             "No alias provided"
+
+    render_submit(view, "submit_alias_form", %{"alias_form" => %{"alias" => session.alias}})
+    assert_redirect(view, "/party-tracker/session/#{session.id}")
   end
 end

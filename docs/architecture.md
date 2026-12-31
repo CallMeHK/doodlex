@@ -37,13 +37,13 @@ Keep the literal routes ahead of overlapping parameters. Both edit routes use `:
 
 1. PartyTrackerLive validates an AliasForm. Submit calls `Session.get_by_alias/1`, waits 1.5 seconds and redirects to the UUID URL or displays an error. A direct session link skips alias lookup. SessionLive stores the recent ID and name in browser localStorage under `recentSession`. The landing page reads that entry into its recent-session link.
 2. SessionLive fetches the session and its characters. Session create/edit returns to the roster. Character create/edit converts numeric form values and redirects to detail. Creation injects the session ID and defaults current HP to maximum unless supplied. Delete removes the character and navigates to the roster.
-3. Character submits recast only the editable fields. The mounted view supplies the session and character IDs. Session and alias submits still consult the last assigned changeset's validity. Missing sessions and invalid or deleted character links redirect to the tracker. If another tab deletes a character, the next HP update from its detail view redirects to the roster.
+3. Session, character and join handlers validate the submitted fields even if no change event arrived. Mounted IDs determine the edit target. Missing sessions and invalid character links redirect to the tracker. If a peer deletes the character, an open detail view returns to the roster.
 
-### Live HP synchronization
+### Live roster and HP synchronization
 
-- SessionLive subscribes to `session:<uuid>` and each existing `character:<integer>`. Detail subscribes to its character. The shared [Healthbar](../lib/doodlex_web/live/party_tracker/components/health_bar_live_component.ex) renders the ratio and changes color above 20% and 40%.
-- Both handle `update-hp`. The roster receives `id` and `update`, detail receives `value` and uses the mounted character. `Character.update_hp/2` reads, adds, clamps to zero through max and writes. Simultaneous read-modify-write operations can lose an update.
-- Each sender updates its own assigns and calls `Endpoint.broadcast_from/4` excluding itself on the character topic. Peers merge `update-character` payloads containing `id` and `character_current_hp` in `handle_info/2`. No matching roster broadcast was found for create, edit or delete. Reload other open rosters after membership changes.
+- Connected roster and detail views subscribe to `session:<uuid>`. Successful character creates, edits, deletions and HP changes publish `{:character_changed, id}` through Phoenix PubSub, excluding the sender. Peers load current data so late notifications cannot overwrite a newer value. Detail views ignore unrelated IDs.
+- The roster accepts `id` and `update` for a mounted character. Detail accepts `value` for its own character. Both senders refresh their own state. The [health bar](../lib/doodlex_web/live/party_tracker/components/health_bar_live_component.ex) renders the current ratio directly.
+- `Character.update_hp/2` adds and clamps in a single SQLite update that returns the row. Edits take an immediate transaction before reading HP and clamp current HP to the new maximum. Raising the maximum preserves current HP.
 
 ## SQLite and identity
 
@@ -53,7 +53,7 @@ Keep the literal routes ahead of overlapping parameters. Both edit routes use `:
 | --- | --- |
 | `users` | Unique case-insensitive email, bcrypt hash, confirmation time and `super_user` default false. |
 | `users_tokens` | User FK with cascade delete, unique context/token pair, recipient and insertion time. [UserToken](../lib/doodlex/accounts/user_token.ex) allows 60 days for sessions, one day for password reset, seven days for confirmation and email change. |
-| `sessions` | UUID primary key, name, description and alias. The changeset requires alias but the migration allows null and duplicates. Alias lookup returns no match for duplicate aliases. The original UUID links still work. Check legacy rows before adding constraints or repeating seeds. |
+| `sessions` | UUID primary key, name, description and alias. Session writes serialize alias checks and saves in an immediate SQLite transaction. Aliases are required and case-sensitive. The legacy schema allows duplicates, so use the Session module for writes. Ambiguous aliases fail lookup until a GM renames them. UUID links still work. |
 | `characters` | Integer primary key, name, class, heritage, picture URL, level, current/max HP, AC and CDC. Schema requires binary session ID. Migration uses nullable `references(:sessions)` without explicit UUID type or cascade. Character name has a changeset constraint annotation but no matching unique index. Max HP must be positive for the health bar division. |
 
 [Accounts](../lib/doodlex/accounts.ex) handles registration, credentials and token workflows. UserSessionController hands successful password checks to [UserAuth](../lib/doodlex_web/user_auth.ex), which renews the session and optionally writes a signed remember-me cookie. Logout deletes the session token and disconnects the live socket. UserNotifier uses Doodlex.Mailer.
@@ -61,5 +61,4 @@ Keep the literal routes ahead of overlapping parameters. Both edit routes use `:
 ## Known gaps to account for
 
 - There is no campaign membership or character owner table. Anyone with a session link can access character actions. Detail and edit check the character's session ID. Roster HP updates require an ID in the mounted roster. Establish intended permissions before changing shared access.
-- Public registration is disabled. Login and recovery pages omit registration links. Account creation is still available through the Accounts context. Tracker quick links to `/party-tracker/create-character` and `/party-tracker/join-session` lack routes. `join_session_live.ex` is empty.
-- Several tracker handlers inspect assigns or form values in logs. Keep logs private. Avoid introducing sensitive fields into debug output.
+- Public registration is disabled. Login and recovery pages omit registration links. Account creation is still available through the Accounts context. GMs have quick links for creating and listing sessions. Create characters from a specific roster.

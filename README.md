@@ -21,7 +21,7 @@ mix phx.server
 
 Open [home](http://localhost:4000/), [résumé](http://localhost:4000/resume) or [Party Tracker](http://localhost:4000/party-tracker). Use `iex -S mix phx.server` for an interactive shell. Development binds to loopback and uses `doodlex_dev.db` in the project root. Starting the app can run pending migrations.
 
-**Demo data** — On a fresh disposable local checkout, `mix setup` combines dependencies, database setup, [seeds](priv/repo/seeds.exs) and asset setup/build. It creates a superuser and two ordinary accounts with publicly known credentials. Keep this data local. Repeating seeds can duplicate aliases and break lookup. Never seed production.
+**Demo data** — On a fresh disposable local checkout, `mix setup` combines dependencies, database setup, [seeds](priv/repo/seeds.exs) and asset setup/build. It creates a superuser and two ordinary accounts with publicly known credentials. Keep this data local. Repeated seeds can fail on existing accounts or aliases. Never seed production.
 
 To try the tracker with demo data, enter `test_alias` for a five-character roster or `test_alias_blank` for an empty one. Open a character in a second tab. Change HP there, verify the roster updates, then use **Toggle HP Buttons** on the roster to test the reverse direction. Reload to check persistence. Superusers manage sessions at `/party-tracker/session/all` and `/party-tracker/session/create`.
 

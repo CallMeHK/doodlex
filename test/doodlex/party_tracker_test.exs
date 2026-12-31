@@ -32,10 +32,14 @@ defmodule Doodlex.PartyTrackerTest do
   @tag priority: :p1
   test "an ambiguous legacy alias never selects an arbitrary campaign" do
     first = session_fixture(%{alias: "shared"})
-    second = session_fixture(%{alias: "shared"})
+    # Simulate a pre-existing duplicate without going through the new write guard.
+    second = session_fixture()
+    Repo.update!(Ecto.Changeset.change(second, alias: "shared"))
     assert is_nil(Session.get_by_alias("shared"))
     assert Session.get(first.id) == first
-    assert Session.get(second.id) == second
+    assert Session.get(second.id).alias == "shared"
+    assert {:ok, _} = Session.update(second.id, %{alias: "separate"})
+    assert Session.get_by_alias("shared") == first
   end
 
   @tag priority: :p2
@@ -114,5 +118,39 @@ defmodule Doodlex.PartyTrackerTest do
     assert Character.get_by_session(first.id) == []
     assert Character.get_by_session(other.id) == [peer]
     assert {:error, _} = Character.delete(player.id)
+  end
+
+  @tag priority: :p1
+  test "duplicate creates and renames fail without changing either session" do
+    first = session_fixture()
+    second = session_fixture()
+
+    assert {:error, rejected} =
+             Session.create(%{name: "Other", description: "Test", alias: first.alias})
+
+    assert errors_on(rejected).alias == ["has already been taken"]
+    assert {:error, rejected} = Session.update(second.id, %{alias: first.alias})
+    assert errors_on(rejected).alias == ["has already been taken"]
+    assert Session.get_by_alias(first.alias) == first
+    assert Session.get_by_alias(second.alias) == second
+  end
+
+  @tag priority: :p0
+  test "changing max HP clamps excess health without healing on an increase" do
+    player = character_fixture(session_fixture())
+    assert {:ok, %{character_current_hp: 8}} = Character.update(player.id, %{character_max_hp: 8})
+    assert Character.get(player.id).character_current_hp == 8
+
+    assert {:ok, %{character_current_hp: 8}} =
+             Character.update(player.id, %{character_max_hp: 20})
+  end
+
+  @tag priority: :p0
+  test "concurrent damage keeps every point and returns each persisted total" do
+    player = character_fixture(session_fixture())
+    results = for _ <- 1..8, do: Task.async(fn -> Character.update_hp(player.id, -1) end)
+    totals = Enum.map(Task.await_many(results), fn {:ok, c} -> c.character_current_hp end)
+    assert Enum.sort(totals) == Enum.to_list(4..11)
+    assert Character.get(player.id).character_current_hp == 4
   end
 end

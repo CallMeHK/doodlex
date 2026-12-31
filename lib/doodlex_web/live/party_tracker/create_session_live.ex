@@ -1,5 +1,4 @@
 defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
-
   # In Phoenix v1.6+ apps, the line is typically: use MyAppWeb, :live_view
   use Phoenix.LiveView
   import DoodlexWeb.CoreComponents
@@ -7,54 +6,54 @@ defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
 
   def render(assigns) do
     ~H"""
-      <main class="container my-8">
-         <section>
-            <h2><%= if @method == :edit, do: "Edit session", else: "Create a Session" %></h2>
-         </section>
-         <section id="intro">
-            <div class="md-section">
-              <.form  
-                for={@form} 
-                id="session_form" 
-                phx-change="change_session_form" 
-                phx-submit={if @method == :edit, do: "edit_session_form", else: "submit_session_form"}
-              >
-                <fieldset>
-                  <label>
-                    Session name
-                    <.finput
-                      placeholder="Outlaws of Alkenstar, Waterdeep, etc"
-                      field={@form[:name]}
-                    />
-                  </label>
-                  <label>
-                    Session Description
-                    <.finput
-                      placeholder="A Tale Among Tales!"
-                      field={@form[:description]}
-                    />
-                  </label>
-                  <label>
-                    Session Alias
-                    <.finput
-                      placeholder="A Tale Among Tales!"
-                      field={@form[:alias]}
-                    />
-                  </label>
-                </fieldset>
-
-                <%= if elem(@errors, 0) == :error do %>
-                  <p style="color: red"><%= elem(@errors, 1) %></p>
-                <% end %>
-                <input
-                  id="session_form_submit"
-                  type="submit"
-                  value={if @method == :edit, do: "Save Changes", else: "Create Session"}
+    <main class="container my-8">
+      <section>
+        <h2>{if @method == :edit, do: "Edit session", else: "Create a Session"}</h2>
+      </section>
+      <section id="intro">
+        <div class="md-section">
+          <.form
+            for={@form}
+            id="session_form"
+            phx-change="change_session_form"
+            phx-submit={if @method == :edit, do: "edit_session_form", else: "submit_session_form"}
+          >
+            <fieldset>
+              <label>
+                Session name
+                <.finput
+                  placeholder="Outlaws of Alkenstar, Waterdeep, etc"
+                  field={@form[:name]}
                 />
-              </.form>
-            </div>
-         </section>
-      </main>
+              </label>
+              <label>
+                Session Description
+                <.finput
+                  placeholder="A Tale Among Tales!"
+                  field={@form[:description]}
+                />
+              </label>
+              <label>
+                Session Alias
+                <.finput
+                  placeholder="A Tale Among Tales!"
+                  field={@form[:alias]}
+                />
+              </label>
+            </fieldset>
+
+            <%= if elem(@errors, 0) == :error do %>
+              <p style="color: red">{elem(@errors, 1)}</p>
+            <% end %>
+            <input
+              id="session_form_submit"
+              type="submit"
+              value={if @method == :edit, do: "Save Changes", else: "Create Session"}
+            />
+          </.form>
+        </div>
+      </section>
+    </main>
     """
   end
 
@@ -79,95 +78,65 @@ defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
     assign(socket, :form, to_form(changeset))
   end
 
-  def mount(%{"method" => "edit", "session_id" => session_id} = params, _session, socket) do
-    IO.inspect params
+  def mount(%{"method" => "edit", "session_id" => session_id}, _session, socket) do
     maybe_session = Session.get(session_id)
 
     case maybe_session do
-      %Session{id: id, name: name, description: description, alias: alias} ->
-        {:ok, 
-          socket
-          |> assign(:errors, {:no_submit, ""})
-          |> assign(:session_id, session_id)
-          |> assign(:method, :edit)
-          |> assign_form(SessionForm.changeset(%SessionForm{
-            id: id, name: name, description: description, alias: alias
-          }))
-        }
+      %Session{name: name, description: description, alias: alias} ->
+        {:ok,
+         socket
+         |> assign(:errors, {:no_submit, ""})
+         |> assign(:session_id, session_id)
+         |> assign(:method, :edit)
+         |> assign_form(
+           SessionForm.changeset(%SessionForm{
+             name: name,
+             description: description,
+             alias: alias
+           })
+         )}
+
       _ ->
         {:ok, redirect(socket, to: "/party-tracker")}
     end
   end
 
   def mount(_params, _session, socket) do
-    {:ok, 
-      socket
-      |> assign(:errors, {:no_submit, ""})
-      |> assign(:method, :create)
-      |> assign_form(SessionForm.changeset(%SessionForm{}))
-    }
+    {:ok,
+     socket
+     |> assign(:errors, {:no_submit, ""})
+     |> assign(:method, :create)
+     |> assign_form(SessionForm.changeset(%SessionForm{}))}
   end
 
-  def handle_event("change_session_form", %{"session_form" => session_form} = params, socket) do
-    form = %SessionForm{}
-    |> SessionForm.changeset(session_form)
-    |> to_form(action: :validate)
+  def handle_event("change_session_form", %{"session_form" => params}, socket) do
+    changeset = SessionForm.changeset(%SessionForm{}, params)
 
-    {:noreply, 
-      socket
-      |> assign(form: form)
-    }
+    {:noreply,
+     assign(socket, form: to_form(changeset, action: :validate), errors: {:no_submit, ""})}
   end
 
-  def handle_event("submit_session_form", %{"session_form" => session_form}, socket) do
-    valid? = socket.assigns.form.source.valid?
+  def handle_event(event, %{"session_form" => params}, socket)
+      when event in ["submit_session_form", "edit_session_form"] do
+    changeset = SessionForm.changeset(%SessionForm{}, params)
+    socket = assign_form(socket, changeset)
 
-     if valid? do
-       maybe_session = session_form
-       |> Session.create()
-       |> IO.inspect
+    with {:ok, fields} <- Ecto.Changeset.apply_action(changeset, :validate),
+         {:ok, session} <- save(socket.assigns, Map.take(fields, [:name, :description, :alias])) do
+      {:noreply, redirect(socket, to: "/party-tracker/session/#{session.id}")}
+    else
+      {:error, %Ecto.Changeset{data: %SessionForm{}}} ->
+        {:noreply, assign(socket, errors: {:error, "Must fill out all fields."})}
 
-       case maybe_session do
-         {:ok, %Session{id: session_id}} -> 
-           IO.puts "character created successfully"
-           {:noreply, redirect(socket, to: "/party-tracker/session/" <> session_id)}
-         {:error, _} -> 
-           {:noreply, 
-           socket
-           |> assign(:errors, {:error, "Unable to create session at this time. Please try again."})}
-       end
-     else
-       {:noreply, 
-       socket
-       |> assign(:errors, {:error, "Must fill out all fields."})
-       }
-     end
+      {:error, %Ecto.Changeset{errors: [alias: _]}} ->
+        {:noreply,
+         assign(socket, errors: {:error, "That alias is already in use. Choose another."})}
+
+      {:error, _} ->
+        {:noreply, assign(socket, errors: {:error, "Unable to save session."})}
+    end
   end
 
-  def handle_event("edit_session_form", %{"session_form" => session_form}, socket) do
-    valid? = socket.assigns.form.source.valid?
-    session_id = socket.assigns.session_id
-
-     if valid? do
-       
-       maybe_session = session_id
-       |> Session.update(session_form)
-       |> IO.inspect
-
-       case maybe_session do
-         {:ok, %Session{id: session_id}} -> 
-           IO.puts "session updated successfully"
-           {:noreply, redirect(socket, to: "/party-tracker/session/" <> session_id)}
-         {:error, _} -> 
-           {:noreply, 
-           socket
-           |> assign(:errors, {:error, "Unable to update session at this time. Please try again."})}
-       end
-     else
-       {:noreply, 
-       socket
-       |> assign(:errors, {:error, "Must fill out all fields."})
-       }
-     end
-  end
+  defp save(%{method: :create}, attrs), do: Session.create(attrs)
+  defp save(%{method: :edit, session_id: id}, attrs), do: Session.update(id, attrs)
 end

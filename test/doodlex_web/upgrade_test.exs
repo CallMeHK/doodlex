@@ -20,5 +20,6 @@ defmodule DoodlexWeb.UpgradeTest do
     assert length(Regex.scan(~r|href="/markdown/resume.pdf"|, html)) == 2
     assert html =~ ~s(download="resume_tyler_gregg.pdf")
     assert html =~ "Westminster College"
+    assert html =~ ~s(href="mailto:tyler.gregg.ma@gmail.com")
   end
 end

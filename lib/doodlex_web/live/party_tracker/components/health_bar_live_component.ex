@@ -3,25 +3,21 @@ defmodule Doodlex.PartyTracker.Components.Healthbar do
   use Phoenix.LiveComponent
 
   def render(assigns) do
-    {current_hp, hp_bar_width} = cond do
-      is_integer(assigns.current_hp) -> 
-        hp_bar_width = Float.to_string(100 * assigns.current_hp / assigns.max_hp)
-        {assigns.current_hp, hp_bar_width}
-      %Phoenix.LiveView.AsyncResult{ok?: ok?, result: result} = assigns.current_hp ->
-        current_hp = if ok?, do: result, else: assigns.max_hp
-        hp_bar_width = if ok?, do: Float.to_string(100 * result / assigns.max_hp), else: "100"
-        {current_hp, hp_bar_width}   
-    end
-
+    current_hp = assigns.current_hp
+    hp_bar_width = Float.to_string(100 * current_hp / assigns.max_hp)
     bar_width = "width: calc(#{hp_bar_width}% - 10px);"
-    bar_color = cond do 
-      100 * current_hp / assigns.max_hp > 40 -> 
-        "background: #44cc57;" 
-      100 * current_hp / assigns.max_hp > 20 -> 
-        "background: #c0ac2e;" 
-      true -> 
-        "background: #c54;" 
-    end 
+
+    bar_color =
+      cond do
+        100 * current_hp / assigns.max_hp > 40 ->
+          "background: #44cc57;"
+
+        100 * current_hp / assigns.max_hp > 20 ->
+          "background: #c0ac2e;"
+
+        true ->
+          "background: #c54;"
+      end
 
     hp_text = "#{current_hp} / #{assigns.max_hp}"
     assigns = assign(assigns, bar_color: bar_color, bar_width: bar_width, hp_text: hp_text)
@@ -29,7 +25,7 @@ defmodule Doodlex.PartyTracker.Components.Healthbar do
     ~H"""
     <div>
       <style>
-        <%= "#heath-bar-#{@id} {"  %>
+        <%= "#heath-bar-#{@id} {" %>
             .health-bar {
               -webkit-box-sizing: border-box;
               -moz-box-sizing: border-box;
@@ -78,36 +74,14 @@ defmodule Doodlex.PartyTracker.Components.Healthbar do
             }
           }
       </style>
-      <div  id={"heath-bar-#{@id}"}>
+      <div id={"heath-bar-#{@id}"}>
         <div class="health-bar">
           <div id={"#{@id}-bar"} class="bar"></div>
           <div id={"#{@id}-hit"} class="hit"></div>
-          <div id={"#{@id}-hp"} class="hp"><%= @hp_text %></div>
+          <div id={"#{@id}-hp"} class="hp">{@hp_text}</div>
         </div>
       </div>
     </div>
     """
-  end
-
-  def mount(socket) do
-    {:ok, socket}
-  end
-
-  def update(assigns, %{assigns: %{mounted: true}} = socket) do
-    {:ok, socket 
-      |> assign(assigns)}
-  end
-
-  def update(assigns, socket) do
-    %{current_hp: current_hp, max_hp: max_hp} = assigns
-    IO.puts "--hp-bar-width: calc(#{Float.to_string(100 * current_hp/max_hp)}% - 10px);"
-    {:ok, socket 
-      |> assign(mounted: true)
-      |> assign(assigns)
-      |> assign_async(:current_hp, fn -> 
-        :timer.sleep(1)
-        {:ok, %{current_hp: current_hp}}
-        end)
-        }
   end
 end

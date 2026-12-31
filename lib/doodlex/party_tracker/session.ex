@@ -22,9 +22,21 @@ defmodule Doodlex.PartyTracker.Session do
   end
 
   def create(attrs) do
-    %Session{}
-    |> Session.changeset(attrs)
-    |> Repo.insert()
+    save(%Session{}, attrs)
+  end
+
+  # Serialize the uniqueness check with the write, including competing GM tabs.
+  # Legacy duplicates remain reachable by UUID and can be renamed independently.
+  defp save(session, attrs) do
+    Repo.transact(
+      fn ->
+        session
+        |> changeset(attrs)
+        |> unsafe_validate_unique(:alias, Repo)
+        |> Repo.insert_or_update()
+      end,
+      mode: :immediate
+    )
   end
 
   def get(id) do
@@ -42,7 +54,6 @@ defmodule Doodlex.PartyTracker.Session do
     end
   end
 
-
   def all do
     from(s in Session, select: s)
     |> Repo.all()
@@ -51,13 +62,10 @@ defmodule Doodlex.PartyTracker.Session do
   def update(id, attrs) do
     case get(id) do
       %Session{} = session ->
-        session
-        |> Session.changeset(attrs)
-        |> Repo.update()
+        save(session, attrs)
 
       nil ->
         {:error, "Session not found"}
     end
   end
 end
-

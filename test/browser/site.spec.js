@@ -76,6 +76,10 @@ test('a guest can create, edit and delete a character on a shared roster', { tag
   await expect(page.getByRole('heading', { name: 'Southbound' })).toBeVisible();
   await connected(page);
   const roster = page.url();
+  const watcher = await page.context().newPage();
+  await watcher.goto(roster);
+  await connected(watcher);
+  const card = watcher.locator('.character-card');
   await page.locator('.session-header summary').click();
   await page.getByRole('link', { name: 'Create Character' }).click();
   await connected(page);
@@ -95,11 +99,17 @@ test('a guest can create, edit and delete a character on a shared roster', { tag
   await expect(page.getByRole('heading', { name: 'Aster' })).toBeVisible();
   await connected(page);
   await expect(page.locator('.hp')).toHaveText('18 / 18');
+  await expect(card).toContainText('Aster');
+  await page.getByRole('button', { name: '5 Damage' }).click();
+  await expect(card.locator('.hp')).toHaveText('13 / 18');
   await page.locator('.char-header summary').click();
   await page.getByRole('link', { name: 'Edit Character' }).click();
   await connected(page);
   await page.getByLabel('Name', { exact: true }).fill('Fern');
+  await page.getByLabel('Max HP').fill('10');
   await page.getByRole('button', { name: 'Save Changes' }).click();
+  await expect(card).toContainText('Fern');
+  await expect(card.locator('.hp')).toHaveText('10 / 10');
   await expect(page.getByRole('heading', { name: 'Fern' })).toBeVisible();
   await connected(page);
   await page.locator('.char-header summary').click();
@@ -108,6 +118,7 @@ test('a guest can create, edit and delete a character on a shared roster', { tag
   await expect(confirm).toContainText('Permanently Delete Fern?');
   await confirm.getByRole('button', { name: 'Delete Character' }).click();
   await expect(page).toHaveURL(roster);
+  await expect(card).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Southbound' })).toBeVisible();
   await expect(page.locator('.character-card')).toHaveCount(0);
