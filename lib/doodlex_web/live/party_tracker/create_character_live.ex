@@ -49,16 +49,39 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
                   field={@form[:character_heritage]}
                 />
               </label>
-              <label>
-                Picture URL
-                <.finput
-                  placeholder="Use a URL from mostly anywhere"
-                  field={@form[:character_picture]}
-                />
-              </label>
             </fieldset>
 
-            <div id="portrait-picker" phx-hook="Portrait">
+            <fieldset id="portrait-picker" phx-hook="Portrait">
+              <legend>Character portrait</legend>
+              <input
+                type="hidden"
+                name={@form[:character_picture].name}
+                value={@form[:character_picture].value}
+              />
+              <div class="portrait-upload">
+                <div class="portrait-preview">
+                  <img
+                    :if={Sheet.portrait?(@form[:character_picture].value)}
+                    src={@form[:character_picture].value}
+                    alt="Selected portrait"
+                    referrerpolicy="no-referrer"
+                  />
+                  <small :if={!Sheet.portrait?(@form[:character_picture].value)}>Preview</small>
+                </div>
+                <div>
+                  <label>
+                    Upload portrait
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      aria-describedby="portrait-help"
+                    />
+                  </label>
+                  <small id="portrait-help">Choose or drop a PNG, JPEG or WebP up to 10 MB. No URL needed.</small>
+                  <output id="portrait-status" phx-update="ignore" aria-live="polite"></output>
+                </div>
+              </div>
+              <small>Or choose a built-in portrait</small>
               <div class="portraits">
                 <button
                   :for={name <- ~w(wizard knight ranger druid)}
@@ -69,15 +92,16 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
                   <img src={"/images/#{name}.svg"} alt={String.capitalize(name)} width="64" />
                 </button>
               </div>
-              <label>Upload portrait<input type="file" accept="image/png,image/jpeg,image/webp" /></label>
-              <output></output>
-              <img
-                :if={Sheet.portrait?(@form[:character_picture].value)}
-                src={@form[:character_picture].value}
-                alt="Selected portrait"
-                width="100"
-              />
-            </div>
+              <label>
+                Picture URL
+                <input
+                  type="text"
+                  name="portrait_url"
+                  placeholder="Optional image link"
+                  value={picture_url(@form[:character_picture].value)}
+                />
+              </label>
+            </fieldset>
             <label :if={@method == :create && @session.mode == "protected"}>
               Character PIN (4–8 digits)
               <input
@@ -136,6 +160,9 @@ defmodule DoodlexWeb.PartyTracker.CreateCharacterLive do
     </main>
     """
   end
+
+  defp picture_url("data:" <> _), do: ""
+  defp picture_url(value), do: value
 
   defmodule CharacterForm do
     use Ecto.Schema

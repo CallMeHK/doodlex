@@ -103,7 +103,8 @@ test('portraits, notes, counters, export, recovery and import', { tag: '@p1' }, 
   await page.getByLabel('Upload portrait').setInputFiles({
     name: 'avatar.png', mimeType:'image/png', buffer: await page.getByAltText('Ranger').screenshot()
   });
-  await expect(page.getByLabel('Picture URL')).toHaveValue(/^data:image\/jpeg/);
+  await expect(page.getByAltText('Selected portrait')).toHaveAttribute('src', /^data:image\/jpeg/);
+  await expect(page.getByLabel('Picture URL')).toHaveValue('');
   for (const [label,value] of Object.entries({
     Name:'River',Class:'Bard',Heritage:'Elf',Level:'2','Max HP':'10','Armor Class (AC)':'14','Class Save DC (CDC)':'13'
   })) await page.getByLabel(label,{exact:true}).fill(value);
@@ -141,6 +142,7 @@ test('a GM can copy a roster, archive it and restore it from the session list', 
   await page.getByRole('button',{name:'Sign in'}).click();
   await expect(page).toHaveURL('/');
   await join(page,'source');
+  const source = page.url();
   await page.getByText('GM settings').click();
   await page.getByLabel('New alias').fill('replica');
   await page.getByText('Duplicate session').click();
@@ -158,6 +160,17 @@ test('a GM can copy a roster, archive it and restore it from the session list', 
   await connected(page);
   await expect(page.locator('#sessions')).not.toContainText('source (copy)');
   await page.getByText('Archived sessions').click();
+  // A character change on another tab refreshes the index while the GM is browsing it.
+  const editor = await page.context().newPage();
+  await editor.goto(source);
+  await connected(editor);
+  await editor.locator('.character-card summary').click();
+  await editor.getByRole('link', {name: 'Edit Character'}).click();
+  await connected(editor);
+  await editor.getByLabel('Name', {exact: true}).fill('Rowan');
+  await editor.getByRole('button', {name: 'Save Changes'}).click();
+  await expect(page.locator('#characters')).toContainText('Rowan');
+  await expect(page.getByRole('link',{name:'source (copy)'})).toBeVisible();
   await page.getByRole('link',{name:'source (copy)'}).click();
   await connected(page);
   await page.getByText('GM settings').click();
@@ -254,4 +267,54 @@ test('character details and roster follow edits and combat over live connections
   await roster.getByText(/Recycle bin/).click();
   await roster.getByText('Restore', {exact:true}).click();
   await expect(peer.locator('.character-card b')).toHaveText('Sage');
+});
+
+
+test('players upload and replace portraits without a URL, including by drop', { tag: '@p1' }, async ({page, observer}) => {
+  await join(page, 'photos');
+  await observer.goto(page.url());
+  await connected(observer);
+  await page.locator('.session-header summary').click();
+  await page.getByText('Create Character').click();
+  await connected(page);
+  const picker = page.getByLabel('Upload portrait');
+  const preview = page.getByAltText('Selected portrait');
+  await picker.setInputFiles({name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('broken')});
+  await expect(page.getByText(/Could not read the image/)).toBeVisible();
+  await picker.setInputFiles({
+    name: 'portrait.png', mimeType: 'image/png', buffer: await page.getByAltText('Knight').screenshot(),
+  });
+  await expect(preview).toHaveAttribute('src', /^data:image\/jpeg/);
+  const first = await preview.getAttribute('src');
+  for (const [label, value] of Object.entries({
+    Name: 'Ivy', Class: 'Bard', Heritage: 'Elf', Level: '2', 'Max HP': '12',
+    'Armor Class (AC)': '14', 'Class Save DC (CDC)': '13',
+  })) await page.getByLabel(label, {exact: true}).fill(value);
+  await page.getByRole('button', {name:'Create Character'}).click();
+  await expect(observer.locator('.portrait')).toHaveAttribute('src', first);
+  await expect(page.locator('.portrait')).toHaveAttribute('src', first);
+  await page.locator('.char-header summary').click();
+  await page.getByText('Edit Character').click();
+  await connected(page);
+  await expect(page.getByLabel('Picture URL')).toHaveValue('');
+  await expect(preview).toHaveAttribute('src', first);
+  const transfer = await page.evaluateHandle(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = 400;
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp'));
+    const data = new DataTransfer();
+    data.items.add(new File([blob], 'new.webp', {type: blob.type}));
+    return data;
+  });
+  await page.locator('.portrait-upload').dispatchEvent('drop', {dataTransfer: transfer});
+  await expect(preview).not.toHaveAttribute('src', first);
+  await expect(preview).toHaveJSProperty('naturalWidth', 256);
+  await expect(preview).toHaveJSProperty('naturalHeight', 128);
+  const replacement = await preview.getAttribute('src');
+  await page.getByText('Save Changes').click();
+  await expect(observer.locator('.portrait')).toHaveAttribute('src', replacement);
+  await expect(page.locator('.portrait')).toHaveAttribute('src', replacement);
+  await page.reload();
+  await expect(page.locator('.portrait')).toHaveAttribute('src', replacement);
 });

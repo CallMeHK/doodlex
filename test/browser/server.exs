@@ -32,9 +32,9 @@ Doodlex.PartyTrackerFixtures.session_fixture(%{name: "Southbound", alias: "south
 Doodlex.PartyTrackerFixtures.session_fixture(%{name: "Westbound", alias: "west"})
 |> Doodlex.PartyTrackerFixtures.character_fixture()
 
-for name <- ~w(battle vault portraits source sync) do
+for name <- ~w(battle vault portraits source sync photos) do
   s = Doodlex.PartyTrackerFixtures.session_fixture(%{name: name, alias: name})
-  if name != "portraits", do: Doodlex.PartyTrackerFixtures.character_fixture(s)
+  if name not in ~w(portraits photos), do: Doodlex.PartyTrackerFixtures.character_fixture(s)
 
   if name == "vault" do
     {:ok, _} =

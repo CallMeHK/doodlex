@@ -112,34 +112,78 @@ export const hooks = {
   },
   Portrait: {
     mounted() {
-      const field = this.el.closest("form").elements["character_form[character_picture]"]
-      const select = url => {
-        field.value = url
+      const field = this.el.querySelector('input[type="hidden"]')
+      const url = this.el.querySelector('[name="portrait_url"]')
+      const picker = this.el.querySelector('input[type="file"]')
+      const zone = this.el.querySelector(".portrait-upload")
+      const output = this.el.querySelector("output")
+      let selection = 0
+
+      const status = (message, error = false) => {
+        output.textContent = message
+        output.toggleAttribute("data-error", error)
+      }
+      const select = value => {
+        selection++
+        picker.value = ""
+        picker.setCustomValidity("")
+        status("")
+        field.value = value
+        url.value = value.startsWith("data:") ? "" : value
         field.dispatchEvent(new Event("input", {bubbles: true}))
+      }
+      url.oninput = () => {
+        selection++
+        picker.value = ""
+        picker.setCustomValidity("")
+        status("")
+        field.value = url.value
       }
       this.el.onclick = event => {
         const button = event.target.closest("[data-portrait]")
         if (button) select("/images/" + button.dataset.portrait + ".svg")
       }
-      this.el.onchange = async event => {
-        const file = event.target.files[0]
+      const prepare = async file => {
         if (!file) return
-        const output = this.el.querySelector("output")
+        const current = ++selection
+        picker.setCustomValidity("Wait for the portrait to finish processing.")
+        status("Preparing portrait…")
         try {
-          if (file.size > 10000000 || !["image/png","image/jpeg","image/webp"].includes(file.type)) throw Error()
+          if (file.size > 10000000 || !["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw Error()
           const image = await createImageBitmap(file)
-          const canvas = document.createElement("canvas")
-          const scale = Math.min(1, 256 / Math.max(image.width, image.height))
-          canvas.width = Math.max(1, Math.round(image.width * scale))
-          canvas.height = Math.max(1, Math.round(image.height * scale))
-          const ctx = canvas.getContext("2d")
-          ctx.fillStyle = "#f4ede2"
-          ctx.fillRect(0, 0, canvas.width, canvas.height)
-          ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
-          image.close()
-          select(canvas.toDataURL("image/jpeg", 0.8))
-          output.textContent = "Portrait ready"
-        } catch { output.textContent = "Choose a PNG, JPEG or WebP under 10 MB." }
+          try {
+            if (current !== selection || !this.el.isConnected) return
+            const canvas = document.createElement("canvas")
+            const scale = Math.min(1, 256 / Math.max(image.width, image.height))
+            canvas.width = Math.max(1, Math.round(image.width * scale))
+            canvas.height = Math.max(1, Math.round(image.height * scale))
+            const ctx = canvas.getContext("2d")
+            ctx.fillStyle = "#f4ede2"
+            ctx.fillRect(0, 0, canvas.width, canvas.height)
+            ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+            select(canvas.toDataURL("image/jpeg", 0.8))
+            status("Portrait ready. Save the character to keep it.")
+          } finally {
+            image.close()
+          }
+        } catch {
+          if (current !== selection) return
+          picker.value = ""
+          const message = "Could not read the image. Choose a PNG, JPEG or WebP up to 10 MB."
+          picker.setCustomValidity(message)
+          status(message, true)
+        }
+      }
+      picker.onchange = () => prepare(picker.files[0])
+      zone.ondragover = event => {
+        event.preventDefault()
+        zone.classList.add("dragging")
+      }
+      zone.ondragleave = () => zone.classList.remove("dragging")
+      zone.ondrop = event => {
+        event.preventDefault()
+        zone.classList.remove("dragging")
+        prepare(event.dataTransfer.files[0])
       }
     }
   }

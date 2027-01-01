@@ -31,7 +31,11 @@ defmodule DoodlexWeb.PartyTracker.AllSessionsLive do
         </table>
       </section>
       <section>
-        <details :if={@archived != []}>
+        <details
+          :if={@archived != []}
+          id="archived-sessions"
+          phx-mounted={Phoenix.LiveView.JS.ignore_attributes("open")}
+        >
           <summary>Archived sessions</summary>
           <p :for={s <- @archived}><a href={"/party-tracker/session/#{s.id}"}>{s.name}</a></p>
         </details>

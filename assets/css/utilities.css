@@ -32,3 +32,19 @@
 .party .hurt { background:#a43239; border-color:#a43239; }
 .party .heal { background:#137054; border-color:#137054; }
 .party [role=alert] { position:sticky; top:.25rem; z-index:110; padding:.75rem; background:#fff3ce; color:#614716; }
+
+#portrait-picker .portrait-upload {
+  display:flex; flex-wrap:wrap; align-items:center; gap:1rem;
+  padding:1rem; margin-bottom:.75rem; border:2px dashed var(--pico-muted-border-color);
+  border-radius:var(--pico-border-radius);
+}
+#portrait-picker .portrait-upload.dragging { border-color:var(--pico-primary); }
+#portrait-picker .portrait-upload > div:last-child { flex:1 1 15rem; min-width:0; }
+#portrait-picker .portrait-preview {
+  width:7rem; aspect-ratio:1; display:grid; place-items:center;
+  background:var(--pico-card-sectioning-background-color); border-radius:var(--pico-border-radius);
+}
+#portrait-picker .portrait-preview img { width:100%; height:7rem; object-fit:contain; }
+#portrait-picker input[type=file] { margin-bottom:0; }
+#portrait-picker output { display:block; font-size:.875rem; color:var(--pico-primary); }
+#portrait-picker output[data-error] { color:var(--pico-del-color); }
