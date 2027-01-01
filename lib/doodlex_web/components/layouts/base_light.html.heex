@@ -5,10 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content={get_csrf_token()} />
     <.live_title suffix=" · Phoenix Framework">
-      <%= assigns[:page_title] || "Doodlex" %>
+      {assigns[:page_title] || "Doodlex"}
     </.live_title>
-    <script defer phx-track-static type="text/javascript" src={~p"/assets/app.js"}></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css">
+    <script>
+      let theme
+      try { theme = localStorage.getItem("party-theme") } catch {}
+      if (theme !== "light" && theme !== "dark") {
+        theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+      }
+      document.documentElement.dataset.theme = theme
+    </script>
+    <script defer phx-track-static type="text/javascript" src={~p"/assets/app.js"}>
+    </script>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.1.1/css/pico.min.css"
+    />
     <link phx-track-static rel="stylesheet" href={~p"/assets/utilities.css"} />
     <style>
       * {
@@ -17,8 +29,19 @@
     </style>
   </head>
   <body>
-    <.top_nav current_user={@current_user} logo={~p"/images/beer-mug-icon.svg"} title={"party tracker"} href={"/party-tracker"}/>
-    <div style="width:100%; height:1px; background-color:#00000030"></div>
-    <%= @inner_content %>
+    <.top_nav
+      current_user={@current_user}
+      logo={~p"/images/beer-mug-icon.svg"}
+      title="party tracker"
+      href="/party-tracker"
+    >
+      <:actions>
+        <button type="button" id="party-theme" class="outline secondary" aria-label="Dark mode">
+          <.icon name="hero-moon" />
+          <.icon name="hero-sun" />
+        </button>
+      </:actions>
+    </.top_nav>
+    {@inner_content}
   </body>
 </html>

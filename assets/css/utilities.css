@@ -48,3 +48,20 @@
 #portrait-picker input[type=file] { margin-bottom:0; }
 #portrait-picker output { display:block; font-size:.875rem; color:var(--pico-primary); }
 #portrait-picker output[data-error] { color:var(--pico-del-color); }
+
+body > nav { border-bottom:1px solid var(--pico-muted-border-color); }
+nav .nav-actions { margin-left:auto; }
+#party-theme {
+  display:grid; place-items:center; width:2.5rem; height:2.5rem;
+  padding:0; border-radius:50%; color:var(--pico-color);
+}
+[data-theme=light] #party-theme .hero-sun,
+[data-theme=dark] #party-theme .hero-moon { display:none; }
+.form-error { color:var(--pico-del-color); }
+
+[data-theme=dark] .party [role=alert] { background:#493616; color:#ffe4a3; }
+[data-theme=dark] .party .active-turn { outline-color:#efb451; }
+[data-theme=dark] .health-bar {
+  --hp-track:#303949; --hp-high:#137054; --hp-medium:#865c14; --hp-low:#a43239;
+  color:white;
+}

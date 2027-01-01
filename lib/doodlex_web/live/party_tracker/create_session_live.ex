@@ -47,7 +47,7 @@ defmodule DoodlexWeb.PartyTracker.CreateSessionLive do
             </fieldset>
 
             <%= if elem(@errors, 0) == :error do %>
-              <p style="color: red">{elem(@errors, 1)}</p>
+              <p class="form-error">{elem(@errors, 1)}</p>
             <% end %>
             <input
               id="session_form_submit"

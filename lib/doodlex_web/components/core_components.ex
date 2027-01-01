@@ -33,6 +33,8 @@ defmodule DoodlexWeb.CoreComponents do
   attr :title, :string, required: false
   attr :href, :string, required: false
 
+  slot :actions
+
   def top_nav(assigns) do
     ~H"""
     <nav class="container-fluid">
@@ -43,6 +45,10 @@ defmodule DoodlexWeb.CoreComponents do
             <strong><%= assigns[:title] || "beer.tylergregg" %></strong>
           </a>
         </li>
+      </ul>
+
+      <ul :if={@actions != []} class="nav-actions">
+        <li>{render_slot(@actions)}</li>
       </ul>
 
       <%= if assigns[:current_user] do %>

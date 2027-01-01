@@ -1,5 +1,17 @@
 import qrcode from "../vendor/qrcode.mjs"
 
+const themeButton = document.getElementById("party-theme")
+if (themeButton) {
+  const root = document.documentElement
+  themeButton.setAttribute("aria-pressed", root.dataset.theme === "dark")
+  themeButton.addEventListener("click", () => {
+    const dark = root.dataset.theme !== "dark"
+    root.dataset.theme = dark ? "dark" : "light"
+    themeButton.setAttribute("aria-pressed", dark)
+    try { localStorage.setItem("party-theme", root.dataset.theme) } catch {}
+  })
+}
+
 export function partyParams() {
   const match = location.pathname.match(/^\/party-tracker\/session\/([a-f0-9-]{36})(?:\/|$)/i)
   if (!match) return {}

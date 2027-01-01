@@ -10,13 +10,13 @@ defmodule Doodlex.PartyTracker.Components.Healthbar do
     bar_color =
       cond do
         100 * current_hp / assigns.max_hp > 40 ->
-          "background: #44cc57;"
+          "background: var(--hp-high, #44cc57);"
 
         100 * current_hp / assigns.max_hp > 20 ->
-          "background: #c0ac2e;"
+          "background: var(--hp-medium, #c0ac2e);"
 
         true ->
-          "background: #c54;"
+          "background: var(--hp-low, #c54);"
       end
 
     hp_text = "#{current_hp} / #{assigns.max_hp}"
@@ -33,7 +33,7 @@ defmodule Doodlex.PartyTracker.Components.Healthbar do
               width: 100%;
               height: 75px;
               padding: 5px;
-              background: #ddd;
+              background: var(--hp-track, #ddd);
               -webkit-border-radius: 5px;
               -moz-border-radius: 5px;
               border-radius: 5px;
